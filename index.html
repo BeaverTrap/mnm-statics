@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Statics</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IM+Fell+English+SC&display=swap">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #11151b;
+      --card: #181e26;
+      --line: #2d3644;
+      --text: #e7e0d2;
+      --muted: #98a1ad;
+      --accent: #86b6ff;
+      --want: #cfa64e;
+      --have: #74c483;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font: 16px/1.45 Georgia, "Palatino Linotype", serif;
+    }
+    #statics {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+    .static-side {
+      border-right: 1px solid var(--line);
+      padding: 22px 16px;
+      background: #141920;
+    }
+    .static-brand {
+      margin: 0 0 18px;
+      font-family: "IM Fell English SC", Georgia, serif;
+      font-size: 28px;
+      font-weight: 400;
+      letter-spacing: 0.04em;
+    }
+    .static-create {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    input, button {
+      font: 600 13px/1.2 Georgia, "Palatino Linotype", serif;
+    }
+    input {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 10px;
+    }
+    button, .static-pick {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
+      padding: 8px 10px;
+      cursor: pointer;
+    }
+    button:hover, .static-pick:hover { border-color: var(--accent); }
+    .static-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .static-pick {
+      text-align: left;
+      color: var(--muted);
+    }
+    .static-pick[aria-pressed="true"] {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    .static-main {
+      padding: 28px 32px 64px;
+      max-width: 920px;
+    }
+    h1, h2 { font-weight: 500; }
+    h1 { margin: 0 0 16px; font-size: 32px; }
+    h2 { margin: 0 0 6px; font-size: 22px; }
+    .static-kicker {
+      margin: 0 0 6px;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .static-publish, .static-card, .static-camps {
+      margin-top: 18px;
+    }
+    .static-publish button { margin: 0 8px 8px 0; }
+    .static-publish button.static-on {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .static-card {
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+    }
+    .static-when, .static-note, .static-empty, .static-status {
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .static-gear p, .static-camps p {
+      margin: 0 0 4px;
+    }
+    .static-gear span {
+      display: inline-block;
+      min-width: 92px;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .static-links { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+    .static-want { color: var(--want); }
+    .static-have { color: var(--have); }
+    .static-marks .static-want + .static-links a { color: var(--want); }
+    .static-marks .static-have + .static-links a { color: var(--have); }
+    .static-status {
+      position: fixed;
+      left: 296px;
+      right: 16px;
+      bottom: 12px;
+      margin: 0;
+    }
+    @media (max-width: 800px) {
+      body { grid-template-columns: 1fr; }
+      .static-side { border-right: 0; border-bottom: 1px solid var(--line); }
+      .static-status { left: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="statics">
+    <aside class="static-side">
+      <p class="static-brand">Statics</p>
+      <form class="static-create">
+        <input name="name" aria-label="New static" placeholder="New static" maxlength="48" required>
+        <button type="submit">Create</button>
+      </form>
+      <div class="static-list" aria-label="Community statics"></div>
+    </aside>
+    <main class="static-detail static-main"></main>
+    <p class="static-status" role="status"></p>
+  </div>
+  <script src="statics.js"></script>
+</body>
+</html>
