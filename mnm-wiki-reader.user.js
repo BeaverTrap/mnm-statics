@@ -1,13 +1,17 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.57.0
+// @version      1.58.0
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
 // @match        http://127.0.0.1:8765/statics.html
 // @match        https://beavertrap.github.io/mnm-statics/
 // @match        https://beavertrap.github.io/mnm-statics/*
+// @exclude      https://beavertrap.github.io/mnm-statics/*.js
+// @exclude      https://raw.githubusercontent.com/*
+// @downloadURL  https://cdn.jsdelivr.net/gh/BeaverTrap/mnm-statics@main/mnm-wiki-reader.user.js
+// @updateURL    https://cdn.jsdelivr.net/gh/BeaverTrap/mnm-statics@main/mnm-wiki-reader.user.js
 // @run-at       document-start
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -19,13 +23,16 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
+  if (/\.js$/i.test(page.location.pathname)) {
+    return
+  }
   if (page.__mmWikiReaderInstalled) {
     return
   }
   page.__mmWikiReaderInstalled = true
 
   const staticPage = (page.location.hostname === '127.0.0.1' && /\/statics\.html$/.test(page.location.pathname))
-    || (page.location.hostname === 'beavertrap.github.io' && page.location.pathname.startsWith('/mnm-statics') && !/\.js$/i.test(page.location.pathname))
+    || (page.location.hostname === 'beavertrap.github.io' && page.location.pathname.startsWith('/mnm-statics'))
   if (staticPage) {
     armStaticPage()
     return
@@ -33,6 +40,10 @@
 
   if (page.location.hostname === 'arcaneledger.tools') {
     watchLedger()
+    return
+  }
+
+  if (page.location.hostname !== 'monstersandmemories.wiki') {
     return
   }
 
@@ -2538,6 +2549,9 @@
   }
 
   function ensureLedger() {
+    if (page.location.hostname !== 'monstersandmemories.wiki') {
+      return
+    }
     const data = readGear()
     const hasNpcs = data.byNpc && Object.keys(data.byNpc).length
     const hasWeights = data.classWeights && Object.keys(data.classWeights).length
@@ -3924,11 +3938,8 @@ function writePageRoster(snap) {
   if (!root) {
     return false
   }
-  const script = document.createElement('script')
-  const encoded = JSON.stringify(snap).replace(/</g, '\\u003c')
-  script.textContent = `window.__mmLocalRoster = ${encoded}; window.dispatchEvent(new Event('mm-roster'));`
-  root.appendChild(script)
-  script.remove()
+  root.dataset.mmRoster = JSON.stringify(snap)
+  document.dispatchEvent(new Event('mm-roster', { bubbles: true }))
   return true
 }
 

@@ -57,6 +57,17 @@
   let status = ''
 
   function localSnapshot() {
+    const raw = document.documentElement.dataset.mmRoster
+    if (raw) {
+      try {
+        const saved = JSON.parse(raw)
+        if (saved && typeof saved === 'object' && Array.isArray(saved.characters)) {
+          return saved
+        }
+      } catch {
+        /* The skin wrote a roster the page could not read. */
+      }
+    }
     const data = window.__mmLocalRoster
     if (data && typeof data === 'object' && Array.isArray(data.characters)) {
       return data
@@ -778,7 +789,7 @@
         paint(root)
       })
     })
-    window.addEventListener('mm-roster', () => {
+    document.addEventListener('mm-roster', () => {
       const current = document.getElementById('statics')
       if (!current) {
         return
