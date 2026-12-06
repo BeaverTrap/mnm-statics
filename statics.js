@@ -25,25 +25,33 @@
     WIZ: 'Wizard',
   }
 
-  const slotOrder = [
+  const dollSlots = [
+    ['ear1', 'Ear 1'],
+    ['neck', 'Neck'],
     ['head', 'Head'],
     ['face', 'Face'],
-    ['neck', 'Neck'],
-    ['shoulders', 'Shoulders'],
-    ['back', 'Back'],
+    ['ear2', 'Ear 2'],
     ['chest', 'Chest'],
+    ['back', 'Back'],
     ['shirt', 'Shirt'],
+    ['shoulders', 'Shoulders'],
+    ['wrist1', 'Wrist 1'],
+    ['wrist2', 'Wrist 2'],
     ['waist', 'Waist'],
-    ['arms', 'Arms'],
-    ['wrist1', 'Wrist'],
-    ['wrist2', 'Wrist'],
     ['hands', 'Hands'],
+    ['finger1', 'Finger 1'],
+    ['finger2', 'Finger 2'],
     ['legs', 'Legs'],
     ['feet', 'Feet'],
-    ['ear1', 'Ear'],
-    ['ear2', 'Ear'],
-    ['finger1', 'Finger'],
-    ['finger2', 'Finger'],
+  ]
+
+  const beltSlots = [
+    ['belt1', 'Belt 1'],
+    ['belt2', 'Belt 2'],
+    ['belt3', 'Belt 3'],
+  ]
+
+  const weaponSlots = [
     ['primary', 'Primary'],
     ['secondary', 'Secondary'],
     ['range', 'Range'],
@@ -225,6 +233,18 @@
     return headers
   }
 
+  function briefStats(stats) {
+    if (!stats || typeof stats !== 'object') {
+      return ''
+    }
+    return Object.entries(stats)
+      .map(([key, value]) => [key, Number(value)])
+      .filter(([, value]) => Number.isFinite(value) && value !== 0)
+      .slice(0, 3)
+      .map(([key, value]) => key + ' ' + (value > 0 ? '+' : '') + value)
+      .join(' ')
+  }
+
   function itemOf(byId, id) {
     return byId[String(id)] || null
   }
@@ -232,6 +252,70 @@
   function itemLabel(byId, id) {
     const item = itemOf(byId, id)
     return item && item.n ? item.n : ('Item ' + id)
+  }
+
+  function slotTile(slot, label, wearing, byId) {
+    const id = wearing[slot]
+    const tile = document.createElement(id ? 'a' : 'div')
+    tile.className = id ? 'slot-tile filled' : 'slot-tile'
+    if (id) {
+      tile.href = 'https://arcaneledger.tools/item/' + encodeURIComponent(String(id))
+      tile.target = '_blank'
+      tile.rel = 'noreferrer'
+    }
+    const lab = document.createElement('span')
+    lab.className = 'slot-label'
+    lab.textContent = label
+    tile.append(lab)
+    if (!id) {
+      const empty = document.createElement('span')
+      empty.className = 'slot-empty'
+      empty.textContent = 'Empty'
+      tile.append(empty)
+      return tile
+    }
+    const name = document.createElement('span')
+    name.className = 'slot-item'
+    name.textContent = itemLabel(byId, id)
+    tile.append(name)
+    const item = itemOf(byId, id)
+    if (item && item.t) {
+      const stats = document.createElement('span')
+      stats.className = 'slot-stats'
+      stats.textContent = item.t
+      tile.append(stats)
+    }
+    return tile
+  }
+
+  function paintDoll(wearing, byId) {
+    const worn = wearing || {}
+    const doll = document.createElement('div')
+    doll.className = 'doll'
+    const figure = document.createElement('div')
+    figure.className = 'doll-figure'
+    figure.setAttribute('aria-hidden', 'true')
+    doll.append(figure)
+    for (const [slot, label] of dollSlots) {
+      const tile = slotTile(slot, label, worn, byId)
+      tile.style.gridArea = slot
+      doll.append(tile)
+    }
+    const belts = document.createElement('div')
+    belts.className = 'belts'
+    for (const [slot, label] of beltSlots) {
+      belts.append(slotTile(slot, label, worn, byId))
+    }
+    const weapons = document.createElement('div')
+    weapons.className = 'weapons'
+    for (const [slot, label] of weaponSlots) {
+      weapons.append(slotTile(slot, label, worn, byId))
+    }
+    doll.append(belts, weapons)
+    const wrap = document.createElement('div')
+    wrap.className = 'doll-wrap'
+    wrap.append(doll)
+    return wrap
   }
 
   const shareSlots = [
@@ -364,6 +448,7 @@
       for (const item of json.items || []) {
         next[String(item.id)] = {
           n: item.name,
+          t: briefStats(item.stats),
           z: (item.drops || []).slice(0, 3).map((drop) => [drop.npc, drop.zone]),
         }
       }
@@ -626,32 +711,7 @@
         time.textContent = 'Updated ' + when
         card.append(time)
       }
-      const worn = document.createElement('div')
-      worn.className = 'static-gear'
-      const wornLabel = document.createElement('p')
-      wornLabel.className = 'static-kicker'
-      wornLabel.textContent = 'Wearing'
-      worn.append(wornLabel)
-      const wearing = sheet.wearing || {}
-      let wornCount = 0
-      for (const [slot, label] of slotOrder) {
-        if (!wearing[slot]) {
-          continue
-        }
-        wornCount += 1
-        const line = document.createElement('p')
-        const slotName = document.createElement('span')
-        slotName.textContent = label
-        line.append(slotName, document.createTextNode(' '), itemLink(wearing[slot], itemLabel(byId, wearing[slot])))
-        worn.append(line)
-      }
-      if (wornCount === 0) {
-        const none = document.createElement('p')
-        none.className = 'static-note'
-        none.textContent = 'Nothing worn on the sheet.'
-        worn.append(none)
-      }
-      card.append(worn)
+      card.append(paintDoll(sheet.wearing, byId))
       const wants = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'want')
       const haves = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'have')
       if (wants.length > 0 || haves.length > 0) {
