@@ -35,108 +35,134 @@
       grid-column: 1 / -1;
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      padding: 14px 18px 12px;
+      background: #11151b;
       border-bottom: 1px solid var(--line);
-      background: #141920;
     }
     .site-banner-top {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
+      justify-content: flex-end;
+      padding: 8px 16px;
     }
     .site-switch {
       display: flex;
       align-items: center;
       gap: 0;
       padding: 3px;
-      border: 1px solid var(--line);
+      border: 1px solid #2d3644;
       border-radius: 999px;
       background: rgba(17, 21, 27, 0.92);
-      font: 600 12px/1 "IBM Plex Mono", ui-monospace, monospace;
-      letter-spacing: 0.04em;
+      font: 600 12px/1 ui-sans-serif, system-ui, sans-serif;
     }
     .site-switch a {
       border-radius: 999px;
       padding: 6px 10px;
-      color: var(--muted);
+      color: #98a1ad;
+      letter-spacing: 0.04em;
       text-decoration: none;
     }
     .site-switch a:hover { color: var(--text); text-decoration: none; }
     .site-switch a[aria-current="page"] {
       background: #1f2630;
-      color: var(--text);
+      color: #e7e0d2;
     }
-    .site-switch span { color: var(--line); padding: 0 1px; }
-    .site-bar {
-      display: flex;
-      align-items: stretch;
-      margin: 0 -18px;
-      border-top: 1px solid var(--line);
-      background: #11151b;
-      overflow-x: auto;
-    }
-    .site-bar-label {
-      display: flex;
-      align-items: center;
-      margin: 0;
-      padding: 0 16px;
-      background: #181e26;
-      border-right: 1px solid var(--line);
-      color: var(--text);
-      font-family: "IM Fell English SC", Georgia, serif;
-      font-size: 18px;
-      letter-spacing: 0.04em;
-      text-transform: none;
-    }
-    .site-bar a {
-      display: flex;
-      align-items: center;
-      padding: 11px 14px;
-      border: 0;
-      border-right: 1px solid var(--line);
-      border-radius: 0;
-      background: transparent;
-      color: var(--text);
-      font-family: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
-      font-size: 15px;
-      font-weight: 700;
-      white-space: nowrap;
-      text-decoration: none;
-    }
-    .site-bar a:hover { background: #1f2630; color: var(--text); text-decoration: none; }
-    .site-bar a[aria-current="page"] {
-      color: var(--accent);
-      box-shadow: inset 0 -3px 0 var(--accent);
-    }
+    .site-switch span { color: #5c6774; padding: 0 1px; }
+    .site-wiki,
+    .site-arcane,
     .page-tabs {
       display: flex;
-      margin: 0 -18px -12px;
-      border-top: 1px solid var(--line);
-      background: #181e26;
+      justify-content: center;
+      align-items: center;
+      gap: 2px;
+      width: 100%;
+      margin: 0;
+      padding: 0 12px;
+      overflow-x: auto;
     }
+    .site-wiki {
+      background: #11151b;
+      border-top: 1px solid #2d3644;
+      border-bottom: 1px solid #2d3644;
+    }
+    .site-arcane {
+      background: #0d1218;
+      border-bottom: 1px solid #2d3644;
+    }
+    .site-wiki a,
+    .site-arcane a:not(.mm-brand),
     .page-tabs button {
+      flex: 0 0 auto;
+      margin: 0;
+      padding: 8px 14px;
       border: 0;
-      border-right: 1px solid var(--line);
       border-radius: 0;
       background: transparent;
-      color: var(--muted);
-      padding: 12px 22px;
-      font-family: "IM Fell English SC", Georgia, serif;
-      font-size: 22px;
-      letter-spacing: 0.03em;
+      color: #98a1ad;
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 400;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      text-decoration: none;
+      white-space: nowrap;
+      cursor: pointer;
     }
-    .page-tabs button:hover { color: var(--text); }
+    .site-wiki a:hover,
+    .page-tabs button:hover {
+      color: #e7e0d2;
+      background: rgba(134, 182, 255, 0.08);
+      text-decoration: none;
+    }
+    .site-arcane a:not(.mm-brand):hover {
+      color: #86b6ff;
+      background: rgba(134, 182, 255, 0.08);
+      text-decoration: none;
+    }
+    .site-arcane a[aria-current="page"],
     .page-tabs button[aria-selected="true"] {
-      color: var(--text);
-      background: var(--bg);
-      box-shadow: inset 0 -3px 0 var(--accent);
+      color: #86b6ff;
+      background: transparent;
+      box-shadow: inset 0 -2px 0 #86b6ff;
     }
-    .page-tabs button[data-tab="levels"][aria-selected="true"] {
-      color: #a3e635;
-      box-shadow: inset 0 -3px 0 #a3e635;
+    .mm-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex: 0 0 auto;
+      margin-right: 8px;
+      padding-right: 8px;
+      color: #e7e0d2;
+      text-decoration: none;
+      text-transform: none;
+      letter-spacing: 0.01em;
     }
+    .mm-brand svg {
+      width: 22px;
+      height: 22px;
+      flex: 0 0 auto;
+      fill: none;
+      stroke: #cfa64e;
+      stroke-width: 1.4;
+    }
+    .mm-brand .ticks {
+      stroke-width: 4;
+      stroke-dasharray: 0.8 5.27;
+      opacity: 0.7;
+    }
+    .mm-brand .dashed {
+      stroke-dasharray: 2 3;
+      opacity: 0.6;
+    }
+    .mm-brand .star { fill: #86b6ff; stroke: none; }
+    .mm-brand span {
+      font-family: "IM Fell English SC", Palatino, Georgia, serif;
+      font-size: 18px;
+      font-weight: 400;
+      line-height: 1;
+      letter-spacing: 0.01em;
+      color: #e7e0d2;
+      white-space: nowrap;
+    }
+    .mm-brand:hover span { color: #86b6ff; }
     #statics.is-levels { grid-template-columns: minmax(0, 1fr); }
     #statics.is-levels .static-side { display: none; }
     .static-levels {
@@ -203,13 +229,6 @@
       border-right: 1px solid var(--line);
       padding: 22px 16px;
       background: #141920;
-    }
-    .static-brand {
-      margin: 0 0 18px;
-      font-family: "IM Fell English SC", Georgia, serif;
-      font-size: 28px;
-      font-weight: 400;
-      letter-spacing: 0.04em;
     }
     .static-create {
       display: flex;
@@ -433,7 +452,6 @@
   <div id="statics">
     <header class="site-banner">
       <div class="site-banner-top">
-        <p class="static-brand">Statics</p>
         <div class="site-switch" role="group" aria-label="Sites">
           <a href="https://monstersandmemories.wiki/">wiki</a>
           <span aria-hidden="true">/</span>
@@ -442,8 +460,7 @@
           <a href="./" aria-current="page">statics</a>
         </div>
       </div>
-      <nav class="site-bar site-wiki" aria-label="Wiki">
-        <p class="site-bar-label">Wiki</p>
+      <nav class="site-wiki" aria-label="Wiki">
         <a href="https://monstersandmemories.wiki/classes">Characters</a>
         <a href="https://monstersandmemories.wiki/zones">World</a>
         <a href="https://monstersandmemories.wiki/items">Items</a>
@@ -452,8 +469,11 @@
         <a href="https://monstersandmemories.wiki/guilds">Community</a>
         <a href="https://monstersandmemories.wiki/character-planner">Player Tools</a>
       </nav>
-      <nav class="site-bar site-arcane" aria-label="Arcane Ledger">
-        <p class="site-bar-label">Arcane</p>
+      <nav class="site-arcane" aria-label="Arcane Ledger">
+        <a class="mm-brand" href="https://arcaneledger.tools/" aria-label="Arcane Ledger">
+          <svg viewBox="-32 -32 64 64" aria-hidden="true" focusable="false"><circle class="ring" r="29"></circle><circle class="ticks" r="29"></circle><circle class="dashed" r="19"></circle><path class="star" d="M0-13L3-3L13 0L3 3L0 13L-3 3L-13 0L-3-3Z"></path></svg>
+          <span>Arcane Ledger</span>
+        </a>
         <a href="https://arcaneledger.tools/">Characters</a>
         <a href="https://arcaneledger.tools/upgrades">Upgrades</a>
         <a href="https://arcaneledger.tools/best-in-slot">Best in Slot</a>
