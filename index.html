@@ -104,6 +104,35 @@
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-size: 12px;
     }
+    .static-side-links a { margin-right: 10px; }
+    .static-install {
+      display: inline-block;
+      margin: 0 0 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      color: var(--accent);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+    }
+    .static-install:hover { text-decoration: none; background: #1c2430; }
+    .static-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 18px;
+    }
+    .static-char {
+      border-color: var(--line);
+      color: var(--muted);
+    }
+    .static-char[aria-pressed="true"] {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    .static-char.static-on {
+      box-shadow: inset 0 -2px 0 var(--have);
+    }
     .static-own {
       display: flex;
       align-items: center;
@@ -175,14 +204,18 @@
   <div id="statics">
     <aside class="static-side">
       <p class="static-brand">Statics</p>
-      <p class="static-side-links"><a href="https://arcaneledger.tools/" target="_blank" rel="noreferrer">Your characters</a></p>
+      <a class="static-install" href="mnm-wiki-reader.user.js">Install wiki skin</a>
+      <p class="static-side-links"><a href="https://arcaneledger.tools/" target="_blank" rel="noreferrer">Open Arcane Ledger</a></p>
       <form class="static-create">
         <input name="name" aria-label="New static" placeholder="New static" maxlength="48" required>
         <button type="submit">Create</button>
       </form>
       <div class="static-list" aria-label="Community statics"></div>
     </aside>
-    <main class="static-detail static-main"></main>
+    <main class="static-main">
+      <div class="static-people"></div>
+      <div class="static-detail"></div>
+    </main>
     <p class="static-status" role="status"></p>
   </div>
   <script src="statics.js"></script>

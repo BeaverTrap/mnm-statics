@@ -404,49 +404,113 @@
     }
   }
 
-  function paintPublish(panel, group) {
+  function viewId(characters) {
+    const bridge = liveBridge()
+    const fromBridge = bridge && typeof bridge.view === 'function' ? bridge.view() : ''
+    let saved = ''
+    try {
+      saved = localStorage.getItem('mm-static-view') || ''
+    } catch {
+      saved = ''
+    }
+    const id = typeof fromBridge === 'string' && fromBridge ? fromBridge : saved
+    if (characters.some((row) => row.id === id)) {
+      return id
+    }
+    return characters[0] ? characters[0].id : ''
+  }
+
+  function chooseCharacter(id) {
+    try {
+      localStorage.setItem('mm-static-view', id)
+    } catch {
+      /* private mode */
+    }
+    const bridge = liveBridge()
+    if (bridge && typeof bridge.choose === 'function') {
+      bridge.choose(id)
+    }
+  }
+
+  function paintPeople(root) {
+    const box = root.querySelector('.static-people')
+    if (!box) {
+      return
+    }
+    box.replaceChildren()
     const { characters } = localRoster()
-    const block = document.createElement('div')
-    block.className = 'static-publish'
     const label = document.createElement('p')
     label.className = 'static-kicker'
     label.textContent = 'Your characters'
-    block.append(label)
+    box.append(label)
     if (characters.length === 0) {
       const note = document.createElement('p')
       note.className = 'static-note'
-      note.textContent = 'Open Arcane Ledger with the wiki reader in this browser. Your saved sheet can publish here, and later Arcane saves push the worn gear and wants.'
-      block.append(note)
-      panel.append(block)
+      note.textContent = liveBridge()
+        ? 'Open Arcane Ledger once in this browser. Your saved characters show up in this bar.'
+        : 'Install the wiki skin, then open Arcane Ledger once. Your characters show up here, and the one you pick is the sheet the wiki follows.'
+      box.append(note)
+      return
+    }
+    const bar = document.createElement('div')
+    bar.className = 'static-bar'
+    bar.setAttribute('role', 'group')
+    bar.setAttribute('aria-label', 'Your characters')
+    const active = viewId(characters)
+    for (const character of characters) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'static-char'
+      button.setAttribute('aria-pressed', character.id === active ? 'true' : 'false')
+      const named = className[character.class] || character.class || ''
+      button.textContent = named
+        ? (character.name + ' · ' + named + ' ' + character.level)
+        : (character.name + ' · ' + character.level)
+      button.addEventListener('click', () => {
+        chooseCharacter(character.id)
+        paint(root)
+      })
+      bar.append(button)
+    }
+    box.append(bar)
+    const opens = document.createElement('p')
+    opens.className = 'static-side-links'
+    for (const character of characters) {
+      const link = document.createElement('a')
+      link.href = shareUrl(character)
+      link.target = '_blank'
+      link.rel = 'noreferrer'
+      link.textContent = 'Open ' + character.name
+      opens.append(link)
+    }
+    box.append(opens)
+    const group = groups.find((row) => row.id === prefs.selected)
+    if (!group) {
+      const note = document.createElement('p')
+      note.className = 'static-note'
+      note.textContent = 'Open a static to choose which of these characters publish into it.'
+      box.append(note)
       return
     }
     const mine = new Set(publishingIds(group.id))
+    const publish = document.createElement('div')
+    publish.className = 'static-bar'
+    publish.setAttribute('aria-label', 'Publish into ' + group.name)
     for (const character of characters) {
       const on = mine.has(character.id)
-      const row = document.createElement('div')
-      row.className = 'static-own'
       const button = document.createElement('button')
       button.type = 'button'
-      button.className = on ? 'static-on' : ''
-      button.textContent = on
-        ? ('Publishing ' + character.name)
-        : ('Publish ' + character.name)
+      button.className = on ? 'static-char static-on' : 'static-char'
+      button.textContent = on ? ('Publishing ' + character.name) : ('Publish ' + character.name)
       button.addEventListener('click', () => {
         togglePublish(group.id, character).catch((error) => setStatus(error.message))
       })
-      const sheet = document.createElement('a')
-      sheet.href = shareUrl(character)
-      sheet.target = '_blank'
-      sheet.rel = 'noreferrer'
-      sheet.textContent = 'Open sheet'
-      row.append(button, sheet)
-      block.append(row)
+      publish.append(button)
     }
     const note = document.createElement('p')
     note.className = 'static-note'
     note.textContent = 'Publishing keeps the worn gear and the have/want marks. An Arcane save pushes every character you are publishing.'
-    block.append(note)
-    panel.append(block)
+    box.append(publish, note)
   }
 
   function paintSheets(panel, byId) {
@@ -564,6 +628,7 @@
 
   function paint(root) {
     paintList(root)
+    paintPeople(root)
     const panel = root.querySelector('.static-detail')
     panel.replaceChildren()
     const group = groups.find((row) => row.id === prefs.selected)
@@ -578,7 +643,6 @@
       return
     }
     const { byId } = localRoster()
-    paintPublish(panel, group)
     paintSheets(panel, byId)
     paintCamps(panel, byId)
     const node = document.querySelector('.static-status')

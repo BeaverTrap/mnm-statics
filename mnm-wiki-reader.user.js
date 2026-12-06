@@ -1,0 +1,4303 @@
+// ==UserScript==
+// @name         MnM Wiki Reader
+// @namespace    metricsmastery
+// @version      1.56.0
+// @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
+// @match        https://monstersandmemories.wiki/*
+// @match        https://arcaneledger.tools/*
+// @match        http://127.0.0.1:8765/statics.html
+// @match        https://beavertrap.github.io/mnm-statics/*
+// @run-at       document-start
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_xmlhttpRequest
+// @connect      grgqazqlibuipeijidxv.supabase.co
+// ==/UserScript==
+
+(function () {
+  'use strict'
+
+  const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
+  if (page.__mmWikiReaderInstalled) {
+    return
+  }
+  page.__mmWikiReaderInstalled = true
+
+  const staticPage = (page.location.hostname === '127.0.0.1' && /\/statics\.html$/.test(page.location.pathname))
+    || (page.location.hostname === 'beavertrap.github.io' && page.location.pathname.startsWith('/mnm-statics') && !/\.js$/i.test(page.location.pathname))
+  if (staticPage) {
+    page.__mmStaticBridge = {
+      roster: staticRoster,
+      prefs: staticPrefs,
+      savePrefs: saveStaticPrefs,
+      secret: staticSecret,
+      view: staticView,
+      choose: saveStaticView,
+    }
+    return
+  }
+
+  if (page.location.hostname === 'arcaneledger.tools') {
+    watchLedger()
+    return
+  }
+
+  const storageKey = 'mm-wiki-reader'
+  const themeKey = 'mnm_theme'
+  const modeKey = 'mm-leveling-mode'
+
+  const brandMarkup = `<svg viewBox="-32 -32 64 64" aria-hidden="true" focusable="false"><circle class="ring" r="29"></circle><circle class="ticks" r="29"></circle><circle class="dashed" r="19"></circle><path class="star" d="M0-13L3-3L13 0L3 3L0 13L-3 3L-13 0L-3-3Z"></path></svg><span>Arcane Ledger</span>`
+
+  const css = `
+    @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IM+Fell+English+SC&display=swap");
+    #mm-view-switch {
+      position: fixed !important;
+      right: 16px !important;
+      bottom: 16px !important;
+      z-index: 2147483000 !important;
+      display: flex !important;
+      align-items: center !important;
+      gap: 0 !important;
+      margin: 0 !important;
+      padding: 3px !important;
+      border: 1px solid #2d3644 !important;
+      border-radius: 999px !important;
+      background: rgba(17, 21, 27, 0.92) !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+      font: 600 12px/1 ui-sans-serif, system-ui, sans-serif !important;
+    }
+    #mm-view-switch button {
+      border: 0 !important;
+      margin: 0 !important;
+      background: transparent !important;
+      color: #98a1ad !important;
+      border-radius: 999px !important;
+      padding: 6px 10px !important;
+      font: inherit !important;
+      letter-spacing: 0.04em !important;
+      cursor: pointer !important;
+      box-shadow: none !important;
+    }
+    #mm-view-switch button.mm-on {
+      background: #1f2630 !important;
+      color: #e7e0d2 !important;
+    }
+    #mm-view-switch span {
+      color: #5c6774 !important;
+      padding: 0 1px !important;
+    }
+    #mm-gear {
+      display: grid;
+      gap: 6px;
+      margin: 12px 0 4px;
+      padding: 12px 14px;
+      max-width: none;
+      width: 100%;
+      box-sizing: border-box;
+      overflow: visible;
+      border: 1px solid hsl(var(--border));
+      border-radius: 8px;
+      background: hsl(var(--card));
+      color: hsl(var(--foreground));
+      font: 16px/1.45 Georgia, "Palatino Linotype", serif;
+    }
+    #mm-gear .mm-up { color: #86b6ff; }
+    #mm-gear .mm-down { color: #c4847a; }
+    #mm-gear .mm-muted { color: hsl(var(--muted-foreground)); }
+    #mm-gear .mm-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+    }
+    #mm-gear .mm-head a {
+      color: hsl(var(--primary));
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    #mm-gear .mm-head a:hover { text-decoration: underline; }
+    #mm-gear .mm-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    #mm-gear button {
+      border: 1px solid hsl(var(--border));
+      background: transparent;
+      color: inherit;
+      border-radius: 8px;
+      padding: 3px 8px;
+      font: 600 13px/1.2 Georgia, "Palatino Linotype", serif;
+      cursor: pointer;
+    }
+    #mm-gear button.mm-on { border-color: hsl(var(--primary)); }
+    #mm-gear button.mm-want.mm-on { border-color: #cfa64e; color: #cfa64e; }
+    #mm-gear button.mm-have.mm-on { border-color: #74c483; color: #74c483; }
+    #mm-ledger-frame {
+      position: fixed;
+      width: 0;
+      height: 0;
+      border: 0;
+      opacity: 0;
+      pointer-events: none;
+    }
+    a.mm-brand {
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 10px !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: transparent !important;
+      background-image: none !important;
+      border: 0 !important;
+      box-shadow: none !important;
+      text-decoration: none !important;
+      color: #e7e0d2 !important;
+      flex: 0 0 auto;
+    }
+    a.mm-brand svg {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 auto;
+      fill: none;
+      stroke: #cfa64e;
+      stroke-width: 1.4;
+    }
+    a.mm-brand .ticks {
+      stroke-width: 4;
+      stroke-dasharray: 0.8 5.27;
+      opacity: 0.7;
+    }
+    a.mm-brand .dashed {
+      stroke-dasharray: 2 3;
+      opacity: 0.6;
+    }
+    a.mm-brand .star {
+      fill: #86b6ff;
+      stroke: none;
+    }
+    a.mm-brand span {
+      font-family: "IM Fell English SC", Palatino, "Palatino Linotype", Georgia, serif !important;
+      font-size: 26px !important;
+      font-weight: 400 !important;
+      line-height: 1 !important;
+      letter-spacing: 0.01em !important;
+      color: #e7e0d2 !important;
+      text-decoration: none !important;
+      white-space: nowrap;
+    }
+    a.mm-brand:hover span { color: #86b6ff !important; }
+    #mm-arcane-nav a.mm-brand {
+      margin-right: 8px !important;
+      padding-right: 8px !important;
+    }
+    #mm-arcane-nav a.mm-brand,
+    #mm-arcane-nav a.mm-brand span {
+      text-transform: none !important;
+      letter-spacing: 0.01em !important;
+    }
+    #mm-arcane-nav a.mm-brand svg { width: 22px; height: 22px; }
+    #mm-arcane-nav a.mm-brand span { font-size: 18px !important; }
+    #mm-gear .mm-head a.mm-brand,
+    #mm-gear .mm-head a.mm-brand:hover {
+      color: #e7e0d2 !important;
+      font-size: inherit !important;
+      text-decoration: none !important;
+    }
+    #mm-gear a.mm-brand svg { width: 22px; height: 22px; }
+    #mm-gear a.mm-brand span { font-size: 18px !important; }
+
+    #mm-chars {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-top: 8px;
+    }
+    #mm-chars .mm-note {
+      color: #98a1ad;
+      font: 13px/1.4 "IBM Plex Mono", ui-monospace, monospace;
+    }
+    #mm-chars button {
+      border: 1px solid hsl(var(--border));
+      background: hsl(var(--card));
+      color: hsl(var(--foreground));
+      border-radius: 8px;
+      padding: 4px 10px;
+      font: 600 13px/1.2 Georgia, "Palatino Linotype", serif;
+      cursor: pointer;
+    }
+    #mm-chars button.mm-on { border-color: hsl(var(--primary)); }
+    #mm-chars button:hover { border-color: hsl(var(--primary)); }
+    #mm-gear .mm-static, #mm-chars .mm-static {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    #mm-gear .mm-who, #mm-chars .mm-who {
+      color: hsl(var(--muted-foreground));
+      font-size: 12px;
+    }
+    html.mm-reader li.mm-hunt {
+      flex-wrap: wrap;
+      border-radius: 0 4px 4px 0;
+      border-left: 3px solid #86b6ff;
+      padding: 1px 4px 1px 6px;
+      background: rgba(134, 182, 255, 0.08);
+      background-clip: padding-box;
+    }
+    html.mm-reader li.mm-hunt-want {
+      border-left-color: #cfa64e;
+      background: rgba(207, 166, 78, 0.1);
+    }
+    html.mm-reader .mm-hunt-note {
+      flex-basis: 100%;
+      padding: 1px 0 2px;
+      font: 12px/1.35 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    html.mm-reader .mm-hunt-note .mm-want { color: #cfa64e; }
+    html.mm-reader .mm-hunt-note .mm-up { color: #86b6ff; }
+    html.mm-reader .mm-grade {
+      margin-left: 6px;
+      font: 11px/1 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      white-space: nowrap;
+      vertical-align: 1px;
+    }
+    html.mm-reader .mm-grade.mm-up { color: #86b6ff; }
+    html.mm-reader .mm-grade.mm-down { color: #c4847a; }
+    html.mm-reader .mm-grade.mm-same { color: #98a1ad; }
+    html.mm-reader .mm-grade.mm-want { color: #cfa64e; }
+    html.mm-reader .mm-grade.mm-have { color: #74c483; }
+
+    html.mm-reader,
+    html.mm-reader body,
+    html.mm-reader #app,
+    html.mm-reader #app > .min-h-screen {
+      height: 100%;
+      max-height: 100%;
+      min-height: 0 !important;
+      overflow: hidden !important;
+    }
+    html.mm-reader header {
+      position: sticky !important;
+      top: 0 !important;
+      left: auto !important;
+      right: auto !important;
+      flex: 0 0 auto;
+      z-index: 80 !important;
+    }
+    html.mm-reader #app main {
+      flex: 1 1 auto;
+      min-height: 0 !important;
+      height: auto !important;
+      max-height: none !important;
+      overflow: auto !important;
+    }
+    html.mm-reader .ts-form {
+      position: static !important;
+      top: auto !important;
+    }
+    html.mm-reader main > :first-child {
+      height: auto !important;
+      max-height: none !important;
+      overflow: visible !important;
+      padding-top: 16px !important;
+    }
+    html.mm-reader header {
+      height: auto !important;
+      max-height: none !important;
+      overflow: visible !important;
+      background: #11151b !important;
+      background-image: none !important;
+      box-shadow: none !important;
+    }
+    html.mm-reader header .h-14 {
+      flex-wrap: wrap !important;
+      height: auto !important;
+      align-content: flex-start;
+      row-gap: 12px;
+      padding-top: 10px;
+      padding-bottom: 16px !important;
+      background: transparent !important;
+      background-image: none !important;
+    }
+    html.mm-reader header .page-width {
+      background: transparent !important;
+      background-image: none !important;
+      box-shadow: none !important;
+    }
+    html.mm-reader header .h-14 > .ml-auto {
+      margin-left: auto !important;
+    }
+    html.mm-reader header .lg\\:hidden {
+      display: none !important;
+    }
+    html.mm-reader header form.hidden:not(.min-\\[1440px\\]\\:hidden) {
+      display: flex !important;
+      flex: 1 1 100% !important;
+      order: 5;
+      width: 100% !important;
+      max-width: none !important;
+      margin: 0 !important;
+    }
+    html.mm-reader header form.hidden.min-\\[1440px\\]\\:hidden {
+      display: none !important;
+    }
+    html.mm-reader header form.hidden input[type="text"] {
+      font-size: 22px !important;
+      line-height: 1.3 !important;
+      min-height: 58px;
+      padding-top: 14px !important;
+      padding-bottom: 14px !important;
+      padding-left: 46px !important;
+      border: 1px solid #2d3644 !important;
+      border-radius: 12px !important;
+      background: #181e26 !important;
+      color: #e7e0d2 !important;
+    }
+    html.mm-reader header form.hidden input[type="text"]:focus {
+      border-color: #86b6ff !important;
+      outline: none !important;
+    }
+    html.mm-reader header form.hidden button {
+      min-height: 58px;
+      padding-left: 18px !important;
+      padding-right: 18px !important;
+      font-size: 16px !important;
+      background: #86b6ff !important;
+      color: #11151b !important;
+      border: 0 !important;
+    }
+    html.mm-reader header [role="status"],
+    html.mm-reader header [class*="z-[200]"] {
+      font-size: 16px !important;
+      line-height: 1.4 !important;
+    }
+    html.mm-reader .mm-hide { display: none !important; }
+    html.mm-reader .hgn-row {
+      justify-content: center !important;
+      align-items: stretch !important;
+      gap: 2px;
+      width: 100% !important;
+    }
+    html.mm-reader .hgn-row > :not(.mm-hide) {
+      flex: 0 0 auto !important;
+      display: flex !important;
+      justify-content: center !important;
+    }
+    html.mm-reader .hgn-row button,
+    html.mm-reader .hgn-row > a,
+    html.mm-reader #mm-ledger-link {
+      flex: 0 0 auto !important;
+      align-items: center;
+      justify-content: center !important;
+      gap: 6px;
+      margin: 0 !important;
+      padding: 9px 16px !important;
+      background: transparent !important;
+      background-image: none !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
+      color: #98a1ad !important;
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+      font-size: 11px !important;
+      font-weight: 400 !important;
+      letter-spacing: 0.04em !important;
+      text-transform: uppercase !important;
+      text-decoration: none !important;
+      text-shadow: none !important;
+    }
+    html.mm-reader .hgn-row button:hover,
+    html.mm-reader .hgn-row > a:hover,
+    html.mm-reader #mm-ledger-link:hover {
+      color: #e7e0d2 !important;
+      background: rgba(134, 182, 255, 0.08) !important;
+    }
+    html.mm-reader .hgn-row button:has(.absolute),
+    html.mm-reader .hgn-row button.mm-on {
+      color: #86b6ff !important;
+    }
+    html.mm-reader .hgn-row button.mm-on {
+      box-shadow: inset 0 -2px 0 #86b6ff !important;
+    }
+    html.mm-reader .hgn-row img,
+    html.mm-reader .hgn-menu img {
+      display: none !important;
+    }
+    html.mm-reader .hgn-row button .absolute {
+      left: 16px !important;
+      right: 16px !important;
+      height: 2px !important;
+      border-radius: 0 !important;
+      background: #86b6ff !important;
+      background-image: none !important;
+    }
+    html.mm-reader .hgn-row button span {
+      filter: none !important;
+    }
+    html.mm-reader .hgn-menu {
+      background: rgba(17, 21, 27, 0.96) !important;
+      background-image: none !important;
+      border: 1px solid #2d3644 !important;
+      border-radius: 8px !important;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45) !important;
+    }
+    html.mm-reader .hgn-menu a,
+    html.mm-reader .hgn-menu a * {
+      text-decoration: none !important;
+    }
+    html.mm-reader .hgn-menu a {
+      color: #e7e0d2 !important;
+      background: transparent !important;
+      border-radius: 6px !important;
+    }
+    html.mm-reader .hgn-menu a .leading-tight {
+      color: #e7e0d2 !important;
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+      font-size: 12px !important;
+      letter-spacing: 0.04em !important;
+      text-transform: uppercase !important;
+    }
+    html.mm-reader .hgn-menu a span.block + span.block {
+      color: #98a1ad !important;
+      font-family: "Segoe UI", sans-serif !important;
+      font-size: 12px !important;
+      letter-spacing: 0 !important;
+      text-transform: none !important;
+    }
+    html.mm-reader .hgn-menu a:hover {
+      color: #86b6ff !important;
+      background: rgba(134, 182, 255, 0.1) !important;
+    }
+    html.mm-reader .hgn-menu a:hover .leading-tight {
+      color: #86b6ff !important;
+    }
+    html.mm-reader header .block {
+      background: #11151b !important;
+      background-image: none !important;
+      border-top: 1px solid #2d3644;
+      border-bottom: 1px solid #2d3644;
+      box-shadow: none !important;
+    }
+    html.mm-reader #mm-arcane-nav {
+      display: flex !important;
+      justify-content: center;
+      align-items: center;
+      gap: 2px;
+      width: 100%;
+      margin: 0;
+      padding: 0 12px;
+      background: #0d1218 !important;
+      border-bottom: 1px solid #2d3644;
+    }
+    html.mm-reader #mm-arcane-nav a {
+      padding: 8px 14px !important;
+      color: #98a1ad !important;
+      background: transparent !important;
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+      font-size: 11px !important;
+      font-weight: 400 !important;
+      letter-spacing: 0.04em !important;
+      text-transform: uppercase !important;
+      text-decoration: none !important;
+    }
+    html.mm-reader #mm-arcane-nav a:hover {
+      color: #86b6ff !important;
+      background: rgba(134, 182, 255, 0.08) !important;
+    }
+    html.mm-reader #mm-arcane-nav button {
+      margin: 0;
+      border: 0;
+      padding: 8px 14px !important;
+      color: #98a1ad !important;
+      background: transparent !important;
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+      font-size: 11px !important;
+      font-weight: 400 !important;
+      letter-spacing: 0.04em !important;
+      text-transform: uppercase !important;
+      cursor: pointer;
+    }
+    html.mm-reader #mm-arcane-nav button:hover,
+    html.mm-reader #mm-arcane-nav button.mm-on {
+      color: #86b6ff !important;
+      background: rgba(134, 182, 255, 0.08) !important;
+    }
+    #mm-loot {
+      position: fixed;
+      top: var(--mm-header, 104px);
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #11151b;
+      color: #e7e0d2;
+    }
+    #mm-loot .mm-loot-bar {
+      flex: 0 0 auto;
+      z-index: 2;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 16px;
+      background: #0d1218;
+      border-bottom: 1px solid #2d3644;
+    }
+    #mm-loot .mm-loot-title {
+      font-family: "IM Fell English SC", Palatino, Georgia, serif;
+      font-size: 22px;
+      line-height: 1;
+      color: #e7e0d2;
+    }
+    #mm-loot .mm-classes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      flex: 1 1 280px;
+      min-width: 0;
+    }
+    #mm-loot .mm-classes button,
+    #mm-loot .mm-close {
+      border: 1px solid #2d3644;
+      background: #181e26;
+      color: #e7e0d2;
+      border-radius: 8px;
+      padding: 4px 10px;
+      font: 600 13px/1.2 Georgia, "Palatino Linotype", serif;
+      cursor: pointer;
+    }
+    #mm-loot .mm-classes button.mm-on,
+    #mm-loot .mm-classes button:hover,
+    #mm-loot .mm-close:hover {
+      border-color: #86b6ff;
+      color: #86b6ff;
+    }
+    #mm-loot .mm-loot-main {
+      display: flex;
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    #mm-loot .mm-loot-side {
+      flex: 0 0 232px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow: auto;
+      padding: 18px 16px 24px;
+      background: #0d1218;
+      border-right: 1px solid #1c2430;
+    }
+    #mm-loot .mm-side-label {
+      margin: 0;
+      color: #6f7b8a;
+      font: 11px/1 "IBM Plex Mono", ui-monospace, monospace;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    #mm-loot .mm-cast {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-top: -8px;
+    }
+    #mm-loot .mm-cast-row {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+      width: 100%;
+      margin: 0;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #e7e0d2;
+      text-align: left;
+      cursor: pointer;
+    }
+    #mm-loot .mm-cast-row:hover { background: rgba(134, 182, 255, 0.06); }
+    #mm-loot .mm-cast-row.mm-on { background: rgba(134, 182, 255, 0.12); }
+    #mm-loot .mm-cast-name {
+      font: 15px/1.2 "Segoe UI", sans-serif;
+    }
+    #mm-loot .mm-cast-row.mm-on .mm-cast-name { color: #86b6ff; }
+    #mm-loot .mm-cast-meta {
+      color: #8b95a3;
+      font: 12px/1 "IBM Plex Mono", ui-monospace, monospace;
+    }
+    #mm-loot .mm-cast-empty {
+      margin: 0;
+      color: #8b95a3;
+      font: 12px/1.4 "Segoe UI", sans-serif;
+    }
+    #mm-loot .mm-level { margin-top: -6px; }
+    #mm-loot .mm-level-read {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    #mm-loot .mm-level-num {
+      color: #e7e0d2;
+      font: 500 28px/1 "Segoe UI", sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    #mm-loot .mm-level-caption {
+      color: #8b95a3;
+      font: 12px/1 "IBM Plex Mono", ui-monospace, monospace;
+    }
+    #mm-loot .mm-level-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 22px;
+      margin: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+    #mm-loot .mm-level-range:disabled { cursor: default; opacity: 0.4; }
+    #mm-loot .mm-level-range::-webkit-slider-runnable-track {
+      height: 2px;
+      border-radius: 99px;
+      background: #2d3644;
+    }
+    #mm-loot .mm-level-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      margin-top: -6px;
+      border: 0;
+      border-radius: 50%;
+      background: #86b6ff;
+    }
+    #mm-loot .mm-level-range::-moz-range-track {
+      height: 2px;
+      border: 0;
+      border-radius: 99px;
+      background: #2d3644;
+    }
+    #mm-loot .mm-level-range::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border: 0;
+      border-radius: 50%;
+      background: #86b6ff;
+    }
+    #mm-loot .mm-loot-find input {
+      width: 100%;
+      box-sizing: border-box;
+      border: 0;
+      border-radius: 10px;
+      background: #181e26;
+      color: #e7e0d2;
+      padding: 9px 10px;
+      font: 13px/1.2 "Segoe UI", sans-serif;
+    }
+    #mm-loot .mm-loot-find input:focus {
+      outline: 1px solid #86b6ff;
+    }
+    #mm-loot .mm-upgrades {
+      align-self: flex-start;
+      border: 0;
+      border-radius: 999px;
+      background: #181e26;
+      color: #c8c2b4;
+      padding: 6px 12px;
+      font: 600 12px/1 "Segoe UI", sans-serif;
+      cursor: pointer;
+    }
+    #mm-loot .mm-upgrades.mm-on,
+    #mm-loot .mm-upgrades:hover {
+      background: rgba(134, 182, 255, 0.14);
+      color: #86b6ff;
+    }
+    #mm-loot .mm-loot-count {
+      margin: -6px 0 0;
+      color: #6f7b8a;
+      font: 12px/1 "IBM Plex Mono", ui-monospace, monospace;
+    }
+    #mm-loot .mm-loot-body {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: auto;
+      padding-bottom: 70vh;
+      box-sizing: border-box;
+    }
+    #mm-loot h2 {
+      position: sticky;
+      top: 0;
+      margin: 0;
+      padding: 14px 16px 6px;
+      background: #11151b;
+      font: 12px/1 "IBM Plex Mono", ui-monospace, monospace;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #cfa64e;
+    }
+    @media (max-width: 800px) {
+      #mm-loot .mm-loot-main { flex-direction: column; }
+      #mm-loot .mm-loot-side {
+        flex-basis: auto;
+        max-height: 280px;
+        border-right: 0;
+        border-bottom: 1px solid #2d3644;
+      }
+    }
+    #mm-loot h2.mm-now { color: #86b6ff; }
+    #mm-loot .mm-loot-row {
+      display: grid;
+      grid-template-columns: minmax(220px, 1.6fr) 150px minmax(200px, 1fr);
+      gap: 4px 16px;
+      align-items: baseline;
+      padding: 4px 16px;
+      border-bottom: 1px solid #1c2430;
+    }
+    #mm-loot .mm-loot-row a {
+      color: #00ff00;
+      text-decoration: none;
+    }
+    #mm-loot .mm-loot-row a:hover { text-decoration: underline; }
+    #mm-loot .mm-slot,
+    #mm-loot .mm-drop,
+    #mm-loot .mm-empty {
+      color: #98a1ad;
+      font: 12px/1.35 "IBM Plex Mono", ui-monospace, monospace;
+    }
+    #mm-loot .mm-empty { margin: 16px; }
+    html.mm-reader main .absolute.inset-0.pointer-events-none {
+      display: none !important;
+    }
+    html.mm-reader .iw .absolute.inset-0.pointer-events-none {
+      display: block !important;
+    }
+    html.mm-reader .filter-search {
+      max-width: none !important;
+      flex: 1 1 100% !important;
+    }
+    html.mm-reader .filter-search input,
+    html.mm-reader.mm-search main input[type="text"] {
+      font-size: 20px !important;
+      min-height: 52px;
+      padding-top: 12px !important;
+      padding-bottom: 12px !important;
+    }
+    html.mm-reader table thead th {
+      top: 0 !important;
+      z-index: 3;
+      background: hsl(var(--card)) !important;
+    }
+    html.mm-reader table tbody th.sticky {
+      z-index: 2;
+      background: hsl(var(--background)) !important;
+      box-shadow: 1px 0 0 hsl(var(--border));
+    }
+
+    html.mm-reader {
+      --primary: 216 100% 76%;
+      --primary-foreground: 216 28% 8%;
+      --primary-light: 216 100% 84%;
+      --ring: 216 100% 76%;
+      --glow-primary: 216 100% 76%;
+      --background: 216 23% 9%;
+      --foreground: 40 30% 86%;
+      --card: 214 23% 12%;
+      --card-foreground: 40 30% 86%;
+      --popover: 214 23% 12%;
+      --popover-foreground: 40 30% 86%;
+      --border: 217 20% 22%;
+      --input: 217 20% 22%;
+      --muted: 214 23% 12%;
+      --muted-foreground: 214 11% 64%;
+      --accent: 216 100% 76%;
+      --accent-foreground: 216 28% 8%;
+      --secondary: 215 21% 16%;
+      --secondary-foreground: 40 30% 86%;
+      --header-bg: 216 23% 9%;
+      --surface-raised: 215 21% 16%;
+      --surface-sunken: 220 24% 8%;
+      --surface-overlay: 214 23% 12%;
+      --surface-deep: 220 28% 7%;
+      background-color: #11151b !important;
+      background-image: radial-gradient(1100px 520px at 72% -120px, #1c2a4a, transparent 70%) !important;
+    }
+    html.mm-reader body {
+      background: transparent !important;
+      background-image: none !important;
+    }
+    html.mm-reader .iw {
+      --primary: 22 75% 56%;
+      --primary-light: 22 75% 62%;
+      --primary-foreground: 22 55% 7%;
+      --accent: 190 58% 60%;
+      --secondary: 190 58% 60%;
+      --ring: 22 75% 56%;
+      --glow-primary: 22 75% 56%;
+      --foreground: 40 38% 87%;
+      --card-foreground: 40 38% 87%;
+      --muted-foreground: 38 12% 66%;
+      --muted: 240 4% 16%;
+      --card: 240 4% 16%;
+      --border: 240 5% 26%;
+    }
+    html.mm-reader {
+      --primary: 216 100% 76% !important;
+      --primary-foreground: 216 28% 8% !important;
+      --primary-light: 216 100% 84% !important;
+      --ring: 216 100% 76% !important;
+      --glow-primary: 216 100% 76% !important;
+      --accent: 216 100% 76% !important;
+      --accent-foreground: 216 28% 8% !important;
+      --foreground: 40 30% 86% !important;
+      --card-foreground: 40 30% 86% !important;
+      --popover-foreground: 40 30% 86% !important;
+      --muted-foreground: 214 11% 64% !important;
+      --border: 217 20% 22% !important;
+      --sidebar-primary: 216 100% 76% !important;
+      --sidebar-accent: 216 100% 76% !important;
+    }
+    html.mm-reader .iw {
+      --primary: 22 75% 56% !important;
+      --primary-light: 22 75% 62% !important;
+      --primary-foreground: 22 55% 7% !important;
+      --accent: 190 58% 60% !important;
+      --secondary: 190 58% 60% !important;
+      --ring: 22 75% 56% !important;
+      --glow-primary: 22 75% 56% !important;
+      --foreground: 40 38% 87% !important;
+      --card-foreground: 40 38% 87% !important;
+      --muted-foreground: 38 12% 66% !important;
+      --sidebar-primary: 22 75% 56% !important;
+      --sidebar-accent: 190 58% 60% !important;
+    }
+    html.mm-reader a[href^="/items/"] {
+      color: #00ff00 !important;
+    }
+    html.mm-reader a[href^="/items/"].mm-cant {
+      color: #e08a80 !important;
+    }
+    html.mm-reader .iw a[href^="/items/"] {
+      color: inherit !important;
+    }
+    html.mm-reader .bg-card:not(.iw):not(.iw *),
+    html.mm-reader .parchment:not(.iw):not(.iw *),
+    html.mm-reader [style*="background:hsl(var(--card))"]:not(.iw):not(.iw *),
+    html.mm-reader [style*="background: hsl(var(--card))"]:not(.iw):not(.iw *) {
+      --card: 214 23% 12% !important;
+      --card-foreground: 40 30% 86% !important;
+      --popover: 214 23% 12% !important;
+      --popover-foreground: 40 30% 86% !important;
+      --background: 216 23% 9% !important;
+      --foreground: 40 30% 86% !important;
+      --muted-foreground: 214 11% 64% !important;
+      --border: 217 20% 22% !important;
+      --input: 217 20% 22% !important;
+      --primary: 216 100% 76% !important;
+      --primary-foreground: 216 28% 8% !important;
+      --primary-light: 216 100% 84% !important;
+      --ring: 216 100% 76% !important;
+      --accent: 216 100% 76% !important;
+      --accent-foreground: 216 28% 8% !important;
+      --secondary: 215 21% 16% !important;
+      --ingame-link: 120 100% 50% !important;
+      --category-blue: 210 90% 52% !important;
+      --category-cyan: 185 100% 40% !important;
+      --category-green: 145 70% 42% !important;
+      --category-purple: 258 90% 66% !important;
+      --category-amber: 38 92% 50% !important;
+      --category-teal: 174 72% 40% !important;
+      --category-red: 4 85% 55% !important;
+      --rarity-common: 220 9% 65% !important;
+      --rarity-uncommon: 142 69% 58% !important;
+      --rarity-rare: 213 93% 68% !important;
+      --rarity-epic: 270 95% 75% !important;
+      --rarity-legendary: 43 96% 56% !important;
+      color: #e7e0d2 !important;
+      background: #181e26 !important;
+      background-image: none !important;
+      box-shadow: none !important;
+      border-style: solid !important;
+      border-width: 1px !important;
+      border-color: #2d3644 !important;
+      border-radius: 8px !important;
+    }
+    html.mm-reader #app > div[style*="z-index:-2"] {
+      display: none !important;
+    }
+    html.mm-reader #app {
+      position: relative;
+      z-index: 1;
+      background: transparent !important;
+    }
+    #mm-sky { display: none; }
+    html.mm-reader #mm-sky {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    #mm-sky .mm-far,
+    #mm-sky .mm-near,
+    #mm-sky .mm-twinkle {
+      position: absolute;
+      pointer-events: none;
+    }
+    #mm-sky .mm-far {
+      inset: 0 -480px -480px 0;
+      background: rgb(214 224 255 / .7);
+      opacity: .9;
+    }
+    #mm-sky .mm-near {
+      inset: 0 -720px -720px 0;
+      background: rgb(214 224 255 / .7);
+      opacity: .5;
+    }
+    #mm-sky .mm-twinkle {
+      inset: 0 -480px -480px 0;
+    }
+    #mm-sky .mm-twinkle i {
+      position: absolute;
+      inset: 0;
+      background: color-mix(in srgb, rgb(214 224 255 / .7), #e7e0d2 45%);
+      opacity: .5;
+    }
+    #mm-sky .mm-meteor {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 140px;
+      height: 1.5px;
+      border-radius: 1px;
+      opacity: 0;
+      background: linear-gradient(to right, #86b6ff, rgb(214 224 255 / .35) 42%, transparent);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      html.mm-reader #mm-sky .mm-twinkle i { animation: mm-twinkle 5.3s ease-in-out infinite; }
+      html.mm-reader #mm-sky .mm-twinkle i:nth-child(2) { animation-duration: 7.1s; animation-delay: -2.4s; }
+      html.mm-reader #mm-sky .mm-twinkle i:nth-child(3) { animation-duration: 9.7s; animation-delay: -6.2s; }
+    }
+    @keyframes mm-twinkle { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+
+    html.mm-reader .mm-facts { position: relative; z-index: 2; }
+    html.mm-reader .mm-facts aside {
+      background: #181e26 !important;
+      border: 1px solid #2d3644 !important;
+      border-radius: 8px !important;
+    }
+    html.mm-reader #mm-drop { display: grid; gap: 6px; margin: 2px 0 14px; }
+    html.mm-reader #mm-drop .mm-kicker {
+      color: #98a1ad;
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    html.mm-reader #mm-drop .mm-who {
+      color: #e7e0d2 !important;
+      font-family: "IM Fell English SC", Palatino, "Palatino Linotype", Georgia, serif;
+      font-size: 28px;
+      line-height: 1.05;
+      text-decoration: none !important;
+    }
+    html.mm-reader #mm-drop .mm-who:hover { color: #86b6ff !important; }
+    html.mm-reader #mm-drop .mm-zone {
+      color: #86b6ff !important;
+      font-size: 14px;
+      text-decoration: none !important;
+    }
+    html.mm-reader #mm-drop .mm-map {
+      display: block;
+      margin-top: 4px;
+      border: 1px solid #2d3644;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #11151b;
+    }
+    html.mm-reader #mm-drop .mm-map img { display: block; width: 100%; height: auto; }
+    html.mm-reader #mm-rail {
+      flex: 0 0 340px;
+      width: 340px;
+      max-width: 42%;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+      margin-left: 20px;
+    }
+    html.mm-reader #mm-gear #mm-chat {
+      display: grid;
+      gap: 2px;
+      padding: 4px 0 2px;
+      color: #e7e0d2;
+      font: 15px/1.35 "Trebuchet MS", Verdana, sans-serif;
+    }
+    html.mm-reader #mm-chat a {
+      color: #00ff00 !important;
+      text-decoration: none !important;
+    }
+    html.mm-reader #mm-chat a:hover { text-decoration: underline !important; }
+    html.mm-reader #mm-chat .mm-row { gap: 8px; }
+
+    html.mm-reader .mm-quiet,
+    html.mm-reader .item-notice { display: none !important; }
+    html.mm-reader footer { display: none !important; }
+
+    html.mm-reader.mm-read main .space-y-6 {
+      font-size: 16.5px;
+      line-height: 1.6;
+    }
+    html.mm-reader.mm-search main a.card-hover {
+      padding-top: 10px !important;
+      padding-bottom: 10px !important;
+    }
+
+    html.mm-reader[data-theme="dark"] :is(
+      .bg-card,
+      .parchment,
+      [style*="background:hsl(var(--card))"],
+      [style*="background: hsl(var(--card))"]
+    ):not(.iw, .iw *) {
+      --card: 214 23% 12%;
+      --card-foreground: 40 30% 86%;
+      --popover: 214 23% 12%;
+      --popover-foreground: 40 30% 86%;
+      --background: 216 23% 9%;
+      --surface-sunken: 220 24% 8%;
+      --surface-raised: 215 21% 16%;
+      --surface-overlay: 214 23% 12%;
+      --surface-deep: 220 28% 7%;
+      --muted: 214 23% 12%;
+      --foreground: 40 30% 86%;
+      --muted-foreground: 214 11% 64%;
+      --border: 217 20% 22%;
+      --input: 217 20% 22%;
+      background-image: none !important;
+      background-color: #181e26 !important;
+      color: #e7e0d2;
+      border-width: 1px !important;
+      border-style: solid !important;
+      border-color: #2d3644 !important;
+      box-shadow: none !important;
+    }
+    html.mm-reader[data-theme="dark"] :is(input[type="text"], input[type="search"], input:not([type]), textarea, select):not(.iw, .iw *) {
+      background-color: #11151b !important;
+      color: #e7e0d2 !important;
+      border-color: #2d3644 !important;
+    }
+    html.mm-reader[data-theme="dark"] [style*="--card"]:not(.iw),
+    html.mm-reader[data-theme="dark"] .mm-frame {
+      --card: 214 23% 12%;
+      --card-foreground: 40 30% 86%;
+      --popover: 214 23% 12%;
+      --popover-foreground: 40 30% 86%;
+      --background: 216 23% 9%;
+      --surface-sunken: 220 24% 8%;
+      --surface-raised: 215 21% 16%;
+      --surface-overlay: 214 23% 12%;
+      --surface-deep: 220 28% 7%;
+      --muted: 214 23% 12%;
+      --foreground: 40 30% 86%;
+      --muted-foreground: 214 11% 64%;
+      --border: 217 20% 22%;
+      --input: 217 20% 22%;
+      background-image: none !important;
+      background-color: #181e26 !important;
+      color: #e7e0d2;
+      border-width: 1px !important;
+      border-style: solid !important;
+      border-color: #2d3644 !important;
+      box-shadow: none !important;
+    }
+  `
+
+  function readerOn() {
+    try {
+      return page.localStorage.getItem(storageKey) !== 'off'
+    } catch {
+      return true
+    }
+  }
+
+  const themeBackupKey = 'mm-theme-backup'
+  const themeStampKey = 'mm-theme-stamp'
+  let holdingTheme = false
+
+  function knownTheme(value) {
+    return value === 'dark' || value === 'light' || value === 'auto'
+  }
+
+  function wikiThemeSaved() {
+    try {
+      const stamp = page.localStorage.getItem(themeStampKey)
+      const backup = page.localStorage.getItem(themeBackupKey)
+      if ((stamp === 'wiki' || stamp === 'arcane') && knownTheme(backup)) {
+        return backup
+      }
+    } catch {
+      /* private mode */
+    }
+    return 'light'
+  }
+
+  function rememberWikiTheme() {
+    try {
+      if (page.localStorage.getItem(themeStampKey) === 'arcane') {
+        return
+      }
+      const current = page.localStorage.getItem(themeKey)
+      const trust = page.localStorage.getItem(themeStampKey) === 'wiki' && knownTheme(current)
+      page.localStorage.setItem(themeBackupKey, trust ? current : 'light')
+      page.localStorage.setItem(themeStampKey, 'arcane')
+    } catch {
+      /* private mode */
+    }
+  }
+
+  function applyMode() {
+    const on = readerOn()
+    const root = document.documentElement
+    root.classList.toggle('mm-reader', on)
+    if (on) {
+      if (!holdingTheme) {
+        rememberWikiTheme()
+        holdingTheme = true
+      }
+      applyTheme(true)
+      return
+    }
+    leaveArcane()
+    holdingTheme = false
+  }
+
+  function leaveArcane() {
+    const saved = wikiThemeSaved()
+    const mode = saved === 'auto'
+      ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+      : saved
+    try {
+      page.localStorage.setItem(themeKey, saved)
+      page.localStorage.setItem(themeBackupKey, saved)
+      page.localStorage.setItem(themeStampKey, 'wiki')
+    } catch {
+      /* private mode */
+    }
+    const root = document.documentElement
+    root.dataset.theme = mode
+    root.style.colorScheme = mode
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) {
+      meta.setAttribute('content', mode === 'dark' ? '#18181b' : '#cdbb9a')
+    }
+  }
+
+  const switchCss = `
+    #mm-view-switch {
+      position: fixed !important;
+      right: 16px !important;
+      bottom: 16px !important;
+      z-index: 2147483000 !important;
+      display: flex !important;
+      align-items: center !important;
+      gap: 0 !important;
+      margin: 0 !important;
+      padding: 3px !important;
+      border: 1px solid #2d3644 !important;
+      border-radius: 999px !important;
+      background: rgba(17, 21, 27, 0.92) !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+      font: 600 12px/1 ui-sans-serif, system-ui, sans-serif !important;
+    }
+    #mm-view-switch button {
+      border: 0 !important;
+      margin: 0 !important;
+      background: transparent !important;
+      color: #98a1ad !important;
+      border-radius: 999px !important;
+      padding: 6px 10px !important;
+      font: inherit !important;
+      letter-spacing: 0.04em !important;
+      cursor: pointer !important;
+      box-shadow: none !important;
+    }
+    #mm-view-switch button.mm-on {
+      background: #1f2630 !important;
+      color: #e7e0d2 !important;
+    }
+    #mm-view-switch span {
+      color: #5c6774 !important;
+      padding: 0 1px !important;
+    }
+  `
+
+  function addStyle() {
+    if (!document.getElementById('mm-switch-style')) {
+      const toggle = document.createElement('style')
+      toggle.id = 'mm-switch-style'
+      toggle.textContent = switchCss
+      document.documentElement.appendChild(toggle)
+    }
+    const existing = document.getElementById('mm-wiki-reader')
+    if (!readerOn()) {
+      if (existing) {
+        existing.remove()
+      }
+      return
+    }
+    if (existing) {
+      return
+    }
+    const style = document.createElement('style')
+    style.id = 'mm-wiki-reader'
+    style.textContent = css
+    document.documentElement.appendChild(style)
+  }
+
+  function visibleHeaderSearch() {
+    return [...document.querySelectorAll('header input[type="text"]')].find((input) => {
+      return input.getBoundingClientRect().width > 0
+    })
+  }
+
+  function oneHeaderSearch() {
+    const header = document.querySelector('header')
+    if (!header) {
+      return
+    }
+    const forms = [...header.querySelectorAll('form')].filter((form) => form.querySelector('input[type="text"]'))
+    const keep = forms.find((form) => form.querySelector('button') && !form.className.includes('min-[1440px]:hidden')) || forms[0]
+    if (!keep) {
+      return
+    }
+    for (const form of forms) {
+      form.classList.toggle('mm-hide', form !== keep)
+    }
+    for (const box of header.querySelectorAll('div')) {
+      if (box.contains(keep)) {
+        continue
+      }
+      const nested = [...box.querySelectorAll('form')].filter((form) => form.querySelector('input[type="text"]'))
+      if (nested.length && nested.every((form) => form !== keep)) {
+        box.classList.add('mm-hide')
+      }
+    }
+  }
+
+  function stripChrome() {
+    oneHeaderSearch()
+    const row = document.querySelector('.hgn-row')
+    if (row) {
+      for (const el of row.querySelectorAll('a, button')) {
+        const blob = `${el.textContent || ''} ${el.getAttribute('aria-label') || ''} ${el.getAttribute('href') || ''}`
+        const label = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim()
+        if (/gromple|quill companion|player tools|player-tools/i.test(blob) || /^community\b/i.test(label)) {
+          const item = el.closest('.hgn-row > *') || el
+          item.classList.add('mm-hide')
+        }
+      }
+      for (const el of row.querySelectorAll('span.self-center')) {
+        el.classList.add('mm-hide')
+      }
+    }
+    for (const el of document.querySelectorAll('a, button')) {
+      if (el.closest('.hgn-row, nav')) {
+        continue
+      }
+      const blob = `${el.textContent || ''} ${el.getAttribute('href') || ''}`
+      if (/discord|gromple|quill companion|twitch\.tv/i.test(blob)) {
+        const item = el.closest('li') || el
+        item.classList.add('mm-hide')
+      }
+    }
+    for (const el of document.querySelectorAll('header div, header span, header p')) {
+      if (el.querySelector('input, form, a, button')) {
+        continue
+      }
+      const text = (el.innerText || '').replace(/\s+/g, ' ').trim()
+      if (/^GAME TIME\b/i.test(text) && text.length < 180) {
+        el.classList.add('mm-hide')
+      }
+    }
+  }
+
+  let headerWatch = null
+  let headerObserver = null
+  let headerEvents = false
+
+  function measureHeader() {
+    const header = document.querySelector('header')
+    const arcane = document.getElementById('mm-arcane-nav')
+    let bottom = 0
+    if (header) {
+      bottom = Math.max(bottom, header.getBoundingClientRect().bottom)
+    }
+    if (arcane && !(header && header.contains(arcane))) {
+      bottom = Math.max(bottom, arcane.getBoundingClientRect().bottom)
+    }
+    const height = bottom > 8 ? Math.ceil(bottom) : 104
+    document.documentElement.style.setProperty('--mm-header', `${height}px`)
+  }
+
+  function pinHeader() {
+    measureHeader()
+    if (!headerEvents) {
+      headerEvents = true
+      document.addEventListener('scroll', measureHeader, true)
+      window.addEventListener('resize', measureHeader)
+    }
+    const header = document.querySelector('header')
+    if (!header || header === headerWatch || typeof ResizeObserver === 'undefined') {
+      return
+    }
+    if (headerObserver) {
+      headerObserver.disconnect()
+    }
+    headerWatch = header
+    headerObserver = new ResizeObserver(measureHeader)
+    headerObserver.observe(header)
+  }
+
+  function unpinHeader() {
+    if (headerEvents) {
+      document.removeEventListener('scroll', measureHeader, true)
+      window.removeEventListener('resize', measureHeader)
+      headerEvents = false
+    }
+    if (headerObserver) {
+      headerObserver.disconnect()
+      headerObserver = null
+    }
+    headerWatch = null
+  }
+
+  function pageKind() {
+    const path = location.pathname
+    document.documentElement.classList.toggle('mm-search', path === '/search')
+    document.documentElement.classList.toggle('mm-read', /^\/(quests|guides|lore|mechanics)\//.test(path))
+  }
+
+  function contentLink(anchor) {
+    const href = anchor.getAttribute('href') || ''
+    const label = (anchor.textContent || '').replace(/\s+/g, ' ').trim()
+    if (/suggest edit|report a price|write its opening|add a screenshot|sign in|log in/i.test(label)) {
+      return false
+    }
+    return href.startsWith('/') && !href.startsWith('/login')
+  }
+
+  function hideEmptyChrome() {
+    const nodes = document.querySelectorAll('section, aside, .item-part, .item-lead, .overflow-hidden, p')
+    for (const el of nodes) {
+      if (el.querySelector('table, .filter-stack')) {
+        el.classList.remove('mm-quiet')
+        continue
+      }
+      const text = (el.innerText || '').replace(/\s+/g, ' ').trim()
+      const empty = text.length > 0
+        && text.length < 360
+        && /not recorded yet|no screenshots yet|no comments yet|no market price yet|no prices reported|no player has written this|be the first to share/i.test(text)
+      const linked = [...el.querySelectorAll('a[href]')].some(contentLink)
+      el.classList.toggle('mm-quiet', empty && !linked)
+    }
+    for (const heading of document.querySelectorAll('h2')) {
+      if (heading.closest('header')) {
+        continue
+      }
+      if (!/^contribute$/i.test(heading.textContent.trim())) {
+        continue
+      }
+      const box = heading.closest('section') || heading.parentElement
+      if (box) {
+        box.classList.add('mm-quiet')
+      }
+    }
+  }
+
+  function darkOn() {
+    return document.documentElement.dataset.theme === 'dark'
+  }
+
+  function applyTheme(dark) {
+    const mode = dark ? 'dark' : 'light'
+    try {
+      page.localStorage.setItem(themeKey, mode)
+    } catch {
+      /* private mode */
+    }
+    const root = document.documentElement
+    root.dataset.theme = mode
+    root.style.colorScheme = mode
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) {
+      meta.setAttribute('content', dark ? '#18181b' : '#cdbb9a')
+    }
+  }
+
+  function setReader(on) {
+    if (on === readerOn()) {
+      ensureSwitch()
+      return
+    }
+    try {
+      page.localStorage.setItem(storageKey, on ? 'on' : 'off')
+    } catch {
+      /* private mode */
+    }
+    if (!on) {
+      document.documentElement.classList.remove('mm-reader', 'mm-search', 'mm-read')
+      leaveArcane()
+      holdingTheme = false
+      releasePage()
+      addStyle()
+      quietPage()
+      ensureSwitch()
+      page.location.reload()
+      return
+    }
+    refresh()
+  }
+
+  function ensureSwitch() {
+    const stale = document.getElementById('mm-reader-bar')
+    if (stale) {
+      stale.remove()
+    }
+    const theme = document.getElementById('mm-theme-toggle')
+    if (theme) {
+      theme.remove()
+    }
+    let bar = document.getElementById('mm-view-switch')
+    if (!bar) {
+      bar = document.createElement('div')
+      bar.id = 'mm-view-switch'
+      bar.setAttribute('role', 'group')
+      bar.setAttribute('aria-label', 'Wiki view')
+      const wiki = document.createElement('button')
+      wiki.type = 'button'
+
+      wiki.dataset.mode = 'wiki'
+      wiki.textContent = 'wiki'
+      const slash = document.createElement('span')
+      slash.textContent = '/'
+      slash.setAttribute('aria-hidden', 'true')
+      const arcane = document.createElement('button')
+      arcane.type = 'button'
+      arcane.dataset.mode = 'arcane'
+      arcane.textContent = 'arcane'
+      bar.append(wiki, slash, arcane)
+      bar.addEventListener('click', (event) => {
+        const button = event.target.closest('button')
+        if (!button) {
+          return
+        }
+        setReader(button.dataset.mode === 'arcane')
+      })
+      document.documentElement.append(bar)
+    }
+    const on = readerOn()
+    for (const button of bar.querySelectorAll('button')) {
+      const active = (button.dataset.mode === 'arcane') === on
+      button.classList.toggle('mm-on', active)
+      button.setAttribute('aria-pressed', active ? 'true' : 'false')
+    }
+  }
+
+  function ensureBrand() {
+    const home = document.querySelector('header a[aria-label="Monsters and Memories Wiki home"]')
+    if (home) {
+      home.classList.remove('mm-hide')
+    }
+    const navLink = document.getElementById('mm-ledger-link')
+    if (navLink) {
+      navLink.remove()
+    }
+  }
+
+  const arcaneNav = [
+    ['Characters', 'https://arcaneledger.tools/'],
+    ['Upgrades', 'https://arcaneledger.tools/upgrades'],
+    ['Best in Slot', 'https://arcaneledger.tools/best-in-slot'],
+    ['Camps', 'https://arcaneledger.tools/camps'],
+    ['Items', 'https://arcaneledger.tools/items'],
+    ['Statics', 'https://beavertrap.github.io/mnm-statics/'],
+  ]
+
+  function ensureArcaneNav() {
+    const block = document.querySelector('header .block')
+    if (!block) {
+      return
+    }
+    let bar = document.getElementById('mm-arcane-nav')
+    if (!bar) {
+      bar = document.createElement('nav')
+      bar.id = 'mm-arcane-nav'
+      bar.setAttribute('aria-label', 'Arcane Ledger')
+      for (const [label, href] of arcaneNav) {
+        const link = document.createElement('a')
+        link.href = href
+        link.target = '_blank'
+        link.rel = 'noreferrer'
+        link.textContent = label
+        bar.append(link)
+      }
+    }
+    let brand = document.getElementById('mm-brand')
+    if (!brand) {
+      brand = document.createElement('a')
+      brand.id = 'mm-brand'
+      brand.className = 'mm-brand'
+      brand.href = 'https://arcaneledger.tools/'
+      brand.target = '_blank'
+      brand.rel = 'noreferrer'
+      brand.setAttribute('aria-label', 'Arcane Ledger')
+      brand.innerHTML = brandMarkup
+    }
+    if (bar.firstElementChild !== brand) {
+      bar.prepend(brand)
+    }
+    if (bar.previousElementSibling !== block) {
+      block.insertAdjacentElement('afterend', bar)
+    }
+    const stray = bar.querySelector('button[data-mm-loot]')
+    if (stray) {
+      stray.remove()
+    }
+  }
+
+  function ensureLootButton() {
+    const row = document.querySelector('.hgn-row')
+    if (!row) {
+      return
+    }
+    let loot = row.querySelector(':scope > button[data-mm-loot]')
+    if (!loot) {
+      loot = document.createElement('button')
+      loot.type = 'button'
+      loot.dataset.mmLoot = '1'
+      loot.textContent = 'Loot'
+      loot.addEventListener('click', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        lootOpen = !lootOpen
+        ensureLoot()
+      })
+      row.append(loot)
+    }
+  }
+
+  function paintFrames() {
+    const dark = darkOn()
+    for (const el of document.querySelectorAll('[style*="--card"], .bg-card, .parchment')) {
+      if (el.closest('.iw')) {
+        el.classList.remove('mm-frame')
+        continue
+      }
+      el.classList.toggle('mm-frame', dark)
+    }
+  }
+
+  function loadJson(key, fallback) {
+    try {
+      const value = JSON.parse(page.localStorage.getItem(key) || '')
+      return value ?? fallback
+    } catch {
+      return fallback
+    }
+  }
+
+  const wikiClass = {
+    ARC: 'archer',
+    BRD: 'bard',
+    BST: 'beastmaster',
+    CLR: 'cleric',
+    DRU: 'druid',
+    ELE: 'elementalist',
+    ENC: 'enchanter',
+    FTR: 'fighter',
+    INQ: 'inquisitor',
+    MNK: 'monk',
+    NEC: 'necromancer',
+    PAL: 'paladin',
+    RNG: 'ranger',
+    ROG: 'rogue',
+    SHD: 'shadow_knight',
+    SHM: 'shaman',
+    SPB: 'spellblade',
+    WIZ: 'wizard',
+  }
+
+  function arcaneRoster() {
+    const data = readGear()
+    const local = Array.isArray(data.characters) ? data.characters : []
+    const seen = new Set(local.map((row) => row.id))
+    const shared = (Array.isArray(page.__mmSheets) ? page.__mmSheets : []).filter((row) => row && row.id && !seen.has(row.id))
+    const characters = [...local, ...shared]
+    const selectedId = characters.some((row) => row.id === data.view) ? data.view : data.active
+    const character = characters.find((row) => row.id === selectedId) || characters[0] || null
+    return { characters, character }
+  }
+
+  function paintStaticChoices(parent) {
+    const groups = Array.isArray(page.__mmGroups) ? page.__mmGroups : []
+    const selected = staticPrefs().selected
+    if (!groups.length && !selected) {
+      return
+    }
+    const row = document.createElement('div')
+    row.className = 'mm-static'
+    const label = document.createElement('span')
+    label.className = 'mm-who'
+    label.textContent = 'Static'
+    row.append(label)
+    const shown = groups.length ? groups : [{ id: selected, name: 'This static' }]
+    for (const group of shown) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = group.name
+      button.classList.toggle('mm-on', group.id === selected)
+      button.addEventListener('click', () => {
+        const prefs = staticPrefs()
+        saveStaticPrefs({ selected: group.id, publish: prefs.publish || {} })
+        refreshStaticCast(true)
+      })
+      row.append(button)
+    }
+    parent.append(row)
+  }
+
+  function modeMap() {
+    const saved = loadJson(modeKey, {})
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      return {}
+    }
+    return saved
+  }
+
+  function modeFor(id, fallback) {
+    const mode = modeMap()[id]
+    if (mode === 'group' || mode === 'solo') {
+      return mode
+    }
+    return fallback === 'group' ? 'group' : 'solo'
+  }
+
+  function rememberMode(id, mode) {
+    if (!id) {
+      return
+    }
+    const modes = modeMap()
+    modes[id] = mode === 'group' ? 'group' : 'solo'
+    try {
+      page.localStorage.setItem(modeKey, JSON.stringify(modes))
+    } catch {
+      /* private mode */
+    }
+  }
+
+  function pickFor(character, fallbackMode) {
+    return {
+      level: clampLevel(character.level),
+      class: wikiClass[character.class] || '',
+      mode: modeFor(character.id, fallbackMode),
+    }
+  }
+
+  function clampLevel(value) {
+    const level = Math.round(Number(value))
+    if (!Number.isFinite(level)) {
+      return 1
+    }
+    return Math.min(60, Math.max(1, level))
+  }
+
+  function reactChange(el, value) {
+    const key = Object.keys(el).find((name) => name.startsWith('__reactProps'))
+    const onChange = key && el[key] && el[key].onChange
+    if (typeof onChange === 'function') {
+      onChange({ target: { value: String(value) } })
+      return
+    }
+    el.value = String(value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+
+  function findLeveling() {
+    const level = document.querySelector('input[aria-label="Your level"]')
+    if (!level) {
+      return null
+    }
+    const bar = level.closest('div')
+    if (!bar) {
+      return null
+    }
+    const klass = bar.querySelector('select[aria-label="Class"]')
+    const solo = [...bar.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Solo')
+    const group = [...bar.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Group')
+    if (!klass || !solo || !group) {
+      return null
+    }
+    return {
+      level,
+      klass,
+      solo,
+      group,
+      bar,
+      mode: group.getAttribute('aria-pressed') === 'true' ? 'group' : 'solo',
+    }
+  }
+
+  function currentPick(controls) {
+    return {
+      level: clampLevel(controls.level.value),
+      class: controls.klass.value || '',
+      mode: controls.mode,
+    }
+  }
+
+  function samePick(left, right) {
+    return left
+      && right
+      && left.level === clampLevel(right.level)
+      && (left.class || '') === (right.class || '')
+      && (left.mode || 'solo') === (right.mode || 'solo')
+  }
+
+  let levelingLock = false
+  let appliedLeveling = ''
+
+  function rememberPick(pick) {
+    const { character } = arcaneRoster()
+    if (!character) {
+      return
+    }
+    rememberMode(character.id, pick.mode)
+  }
+
+  function chooseCharacter(id) {
+    GM_setValue('arcane-view', id)
+    gearCache.view = id
+    const gear = document.getElementById('mm-gear')
+    if (gear) {
+      gear.dataset.sig = ''
+    }
+    const row = arcaneRoster().characters.find((item) => item.id === id)
+    const controls = findLeveling()
+    if (row && controls) {
+      const pick = pickFor(row, controls.mode)
+      appliedLeveling = `${row.id}:${pick.level}:${pick.class}:${pick.mode}`
+      applyPick(pick)
+    }
+    paintCharBar()
+    paintHunts()
+    paintGrades()
+    if (lootOpen) {
+      const open = document.getElementById('mm-loot')
+      if (open) {
+        open.dataset.sig = ''
+      }
+      ensureLoot()
+    }
+  }
+
+  function saveCurrentPick() {
+    if (levelingLock) {
+      return
+    }
+    const controls = findLeveling()
+    if (!controls) {
+      return
+    }
+    rememberPick(currentPick(controls))
+    paintCharBar()
+  }
+
+  function watchLeveling(controls) {
+    if (controls.level.dataset.mmWatch === '1') {
+      return
+    }
+    controls.level.dataset.mmWatch = '1'
+    controls.klass.dataset.mmWatch = '1'
+    let pending = 0
+    const queueSave = () => {
+      window.clearTimeout(pending)
+      pending = window.setTimeout(saveCurrentPick, 350)
+    }
+    controls.level.addEventListener('input', queueSave)
+    controls.level.addEventListener('change', queueSave)
+    controls.klass.addEventListener('change', queueSave)
+    controls.solo.addEventListener('click', queueSave)
+    controls.group.addEventListener('click', queueSave)
+  }
+
+  async function applyPick(pick) {
+    const controls = findLeveling()
+    if (!controls || samePick(currentPick(controls), pick)) {
+      return
+    }
+    levelingLock = true
+    try {
+      reactChange(controls.klass, pick.class || '')
+      await new Promise((resolve) => window.setTimeout(resolve, 60))
+      const next = findLeveling()
+      if (!next) {
+        return
+      }
+      const modeButton = pick.mode === 'group' ? next.group : next.solo
+      if (modeButton.getAttribute('aria-pressed') !== 'true') {
+        modeButton.click()
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 60))
+      const latest = findLeveling()
+      if (latest) {
+        reactChange(latest.level, clampLevel(pick.level))
+      }
+      rememberPick({
+        level: clampLevel(pick.level),
+        class: pick.class || '',
+        mode: pick.mode === 'group' ? 'group' : 'solo',
+      })
+    } finally {
+      window.setTimeout(() => {
+        levelingLock = false
+      }, 200)
+    }
+  }
+
+  function paintCharBar() {
+    const box = document.getElementById('mm-chars')
+    if (!box) {
+      return
+    }
+    const { characters, character } = arcaneRoster()
+    const active = character ? character.id : ''
+    const groups = Array.isArray(page.__mmGroups) ? page.__mmGroups : []
+    const staticId = staticPrefs().selected
+    const signature = `${active}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}|${staticId}|${groups.map((group) => group.id).join(',')}`
+    if (box.dataset.sig === signature) {
+      return
+    }
+    box.dataset.sig = signature
+    box.replaceChildren()
+    paintStaticChoices(box)
+    if (!characters.length) {
+      const note = document.createElement('div')
+      note.className = 'mm-note'
+      note.textContent = 'Open Arcane Ledger in this browser once. Your characters will show up here.'
+      box.append(note)
+      return
+    }
+    for (const row of characters) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = `${row.name} · ${row.level}`
+      if (row.id === active) {
+        button.classList.add('mm-on')
+      }
+      button.addEventListener('click', () => {
+        chooseCharacter(row.id)
+      })
+      box.append(button)
+    }
+  }
+
+  const classLabel = {
+    ARC: 'Archer',
+    BRD: 'Bard',
+    BST: 'Beastmaster',
+    CLR: 'Cleric',
+    DRU: 'Druid',
+    ELE: 'Elementalist',
+    ENC: 'Enchanter',
+    FTR: 'Fighter',
+    INQ: 'Inquisitor',
+    MNK: 'Monk',
+    NEC: 'Necromancer',
+    PAL: 'Paladin',
+    RNG: 'Ranger',
+    ROG: 'Rogue',
+    SHD: 'Shadow Knight',
+    SHM: 'Shaman',
+    SPB: 'Spellblade',
+    WIZ: 'Wizard',
+  }
+  let lootOpen = false
+  let lootClass = ''
+  let lootFollow = ''
+  let lootQuery = ''
+  let lootUpgrades = false
+  let lootStops = []
+
+  const statOrder = ['AC', 'STR', 'STA', 'AGI', 'DEX', 'INT', 'WIS', 'CHA', 'HP', 'Mana', 'MR', 'FR', 'CR', 'DR', 'PR', 'COR', 'ER', 'HR', 'HPRegen', 'ManaRegen', 'Haste', 'SpellHaste']
+  const statLabel = { HPRegen: 'HP regen', ManaRegen: 'Mana regen', SpellHaste: 'Spell haste' }
+  let gearCache = { rev: -1 }
+
+  function gearName(name) {
+    return String(name || '').normalize('NFKC').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase()
+  }
+
+  function itemSlug(name) {
+    return String(name || '')
+      .normalize('NFKC')
+      .replace(/[\u2018\u2019']/g, '')
+      .replace(/[^A-Za-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .toLowerCase()
+  }
+
+  function itemWears(item, code) {
+    const classes = item.c
+    if (classes === '*') {
+      return true
+    }
+    return Array.isArray(classes) && classes.includes(code)
+  }
+
+  function slotText(item) {
+    return (item.s || []).map((slot) => slot.charAt(0).toUpperCase() + slot.slice(1)).join(' · ')
+  }
+
+  function dropText(item) {
+    const drops = Array.isArray(item.z) ? item.z : []
+    const named = drops.find((row) => row && row[0] && !/^(a|an)\s/i.test(row[0]))
+    const drop = named || drops[0]
+    if (!drop || !drop[0]) {
+      return ''
+    }
+    return drop[1] ? `${drop[0]} · ${drop[1]}` : String(drop[0])
+  }
+
+  function lootHost() {
+    return document.getElementById('app') || document.body
+  }
+
+  function ensureLoot() {
+    measureHeader()
+    const button = document.querySelector('.hgn-row > button[data-mm-loot]')
+    if (button) {
+      button.classList.toggle('mm-on', lootOpen)
+      button.setAttribute('aria-pressed', lootOpen ? 'true' : 'false')
+    }
+    if (!lootOpen || !readerOn()) {
+      const open = document.getElementById('mm-loot')
+      if (open) {
+        open.remove()
+      }
+      return
+    }
+    let panel = document.getElementById('mm-loot')
+    if (!panel) {
+      panel = document.createElement('div')
+      panel.id = 'mm-loot'
+      panel.setAttribute('role', 'dialog')
+      panel.setAttribute('aria-label', 'Loot by class and level')
+      const bar = document.createElement('div')
+      bar.className = 'mm-loot-bar'
+      const title = document.createElement('div')
+      title.className = 'mm-loot-title'
+      title.textContent = 'Loot'
+      const classes = document.createElement('div')
+      classes.className = 'mm-classes'
+      for (const [code, label] of Object.entries(classLabel)) {
+        const chip = document.createElement('button')
+        chip.type = 'button'
+        chip.dataset.code = code
+        chip.textContent = label
+        chip.addEventListener('click', () => {
+          lootClass = code
+          panel.dataset.sig = ''
+          paintLoot()
+        })
+        classes.append(chip)
+      }
+      const close = document.createElement('button')
+      close.type = 'button'
+      close.className = 'mm-close'
+      close.textContent = 'Close'
+      close.addEventListener('click', () => {
+        lootOpen = false
+        ensureLoot()
+      })
+      bar.append(title, classes, close)
+      const main = document.createElement('div')
+      main.className = 'mm-loot-main'
+      const side = document.createElement('aside')
+      side.className = 'mm-loot-side'
+      side.setAttribute('aria-label', 'Who the loot is scored against')
+      const againstLabel = document.createElement('p')
+      againstLabel.className = 'mm-side-label'
+      againstLabel.textContent = 'Against'
+      const cast = document.createElement('div')
+      cast.className = 'mm-cast'
+      const levelLabel = document.createElement('p')
+      levelLabel.className = 'mm-side-label'
+      levelLabel.textContent = 'Level'
+      const level = document.createElement('div')
+      level.className = 'mm-level'
+      const read = document.createElement('div')
+      read.className = 'mm-level-read'
+      const num = document.createElement('div')
+      num.className = 'mm-level-num'
+      num.textContent = '—'
+      const caption = document.createElement('div')
+      caption.className = 'mm-level-caption'
+      caption.textContent = 'Level'
+      read.append(num, caption)
+      const range = document.createElement('input')
+      range.type = 'range'
+      range.className = 'mm-level-range'
+      range.min = '0'
+      range.max = '0'
+      range.value = '0'
+      range.setAttribute('aria-label', 'Jump to a level')
+      range.addEventListener('input', () => {
+        const stop = lootStops[Number(range.value)]
+        if (stop != null) {
+          jumpLootLevel(stop)
+        }
+      })
+      level.append(read, range)
+      const find = document.createElement('label')
+      find.className = 'mm-loot-find'
+      const input = document.createElement('input')
+      input.type = 'search'
+      input.placeholder = 'Find a piece'
+      input.setAttribute('aria-label', 'Find a piece')
+      input.value = lootQuery
+      input.addEventListener('input', () => {
+        lootQuery = input.value
+        applyLootView()
+      })
+      find.append(input)
+      const upgrades = document.createElement('button')
+      upgrades.type = 'button'
+      upgrades.className = 'mm-upgrades'
+      upgrades.textContent = 'Upgrades'
+      upgrades.classList.toggle('mm-on', lootUpgrades)
+      upgrades.setAttribute('aria-pressed', lootUpgrades ? 'true' : 'false')
+      upgrades.addEventListener('click', () => {
+        lootUpgrades = !lootUpgrades
+        upgrades.classList.toggle('mm-on', lootUpgrades)
+        upgrades.setAttribute('aria-pressed', lootUpgrades ? 'true' : 'false')
+        applyLootView()
+      })
+      const count = document.createElement('p')
+      count.className = 'mm-loot-count'
+      side.append(againstLabel, cast, levelLabel, level, find, upgrades, count)
+      const body = document.createElement('div')
+      body.className = 'mm-loot-body'
+      body.addEventListener('scroll', () => {
+        markLootLevel()
+      }, { passive: true })
+      main.append(side, body)
+      panel.append(bar, main)
+      panel.addEventListener('click', (event) => {
+        if (event.target.closest('a')) {
+          lootOpen = false
+          panel.remove()
+          if (button) {
+            button.classList.remove('mm-on')
+          }
+        }
+      })
+    }
+    const host = lootHost()
+    if (host && panel.parentElement !== host) {
+      host.append(panel)
+    }
+    paintLoot()
+  }
+
+  function paintLoot() {
+    const panel = document.getElementById('mm-loot')
+    if (!panel) {
+      return
+    }
+    const data = readGear()
+    const { character } = arcaneRoster()
+    if (character && character.id !== lootFollow) {
+      lootClass = character.class || lootClass
+      lootFollow = character.id
+      panel.dataset.class = ''
+    }
+    if (!lootClass) {
+      lootClass = 'DRU'
+    }
+    const grades = gradeMap()
+    const count = Object.keys(data.byId || {}).length
+    const who = character ? `${character.id}:${character.level}` : ''
+    const sig = `${data.rev}:${lootClass}:${who}:${gradeCache.key || ''}:${count}`
+    const title = panel.querySelector('.mm-loot-title')
+    if (title) {
+      title.textContent = 'Loot'
+    }
+    paintLootCast(character)
+    for (const chip of panel.querySelectorAll('.mm-classes button')) {
+      chip.classList.toggle('mm-on', chip.dataset.code === lootClass)
+    }
+    const jumped = panel.dataset.class !== lootClass
+    if (panel.dataset.sig === sig) {
+      return
+    }
+    panel.dataset.sig = sig
+    panel.dataset.class = lootClass
+    const body = panel.querySelector('.mm-loot-body')
+    body.replaceChildren()
+    if (!count) {
+      const note = document.createElement('p')
+      note.className = 'mm-empty'
+      note.textContent = 'Open Arcane Ledger in this browser once. The gear list will show up here.'
+      body.append(note)
+      panel.dataset.here = ''
+      paintLevelControl()
+      const countLine = panel.querySelector('.mm-loot-count')
+      if (countLine) {
+        countLine.textContent = ''
+      }
+      return
+    }
+    const groups = new Map()
+    for (const item of Object.values(data.byId)) {
+      if (!itemWears(item, lootClass)) {
+        continue
+      }
+      const key = Number.isFinite(item.l) ? item.l : 'none'
+      const list = groups.get(key)
+      if (list) {
+        list.push(item)
+      } else {
+        groups.set(key, [item])
+      }
+    }
+    const levels = [...groups.keys()].sort((a, b) => {
+      if (a === 'none') {
+        return 1
+      }
+      if (b === 'none') {
+        return -1
+      }
+      return a - b
+    })
+    const yours = character && character.class === lootClass ? Number(character.level) : NaN
+    const hereLevel = Number.isFinite(yours) ? yours : null
+    const fragment = document.createDocumentFragment()
+    for (const level of levels) {
+      const list = groups.get(level)
+      list.sort((a, b) => slotText(a).localeCompare(slotText(b)) || String(a.n).localeCompare(String(b.n)))
+      const section = document.createElement('section')
+      const heading = document.createElement('h2')
+      heading.dataset.level = String(level)
+      if (hereLevel != null && level === hereLevel) {
+        heading.classList.add('mm-now')
+      }
+      const label = level === 'none' ? 'No level recorded' : `Level ${level}`
+      heading.textContent = `${label} · ${list.length}`
+      section.append(heading)
+      for (const item of list) {
+        const row = document.createElement('div')
+        row.className = 'mm-loot-row'
+        const name = document.createElement('div')
+        const link = document.createElement('a')
+        link.href = `/items/${itemSlug(item.n)}`
+        link.textContent = item.n
+        name.append(link)
+        const grade = grades[String(item.i)]
+        if (grade) {
+          const tag = document.createElement('span')
+          tag.className = `mm-grade ${grade.kind}`
+          tag.textContent = grade.text
+          tag.title = 'Arcane score versus what this character has equipped'
+          name.append(tag)
+        }
+        const slot = document.createElement('div')
+        slot.className = 'mm-slot'
+        slot.textContent = slotText(item)
+        const drop = document.createElement('div')
+        drop.className = 'mm-drop'
+        const drops = Array.isArray(item.z) ? item.z : []
+        drop.textContent = dropText(item) || '—'
+        if (drops.length) {
+          drop.title = drops
+            .filter((row) => row && row[0])
+            .map((row) => (row[1] ? `${row[0]} · ${row[1]}` : row[0]))
+            .join('\n')
+        }
+        row.append(name, slot, drop)
+        section.append(row)
+      }
+      fragment.append(section)
+    }
+    body.append(fragment)
+    panel.dataset.here = hereLevel == null ? '' : String(hereLevel)
+    applyLootView()
+    if (!jumped) {
+      return
+    }
+    const here = lootLanding(body, hereLevel)
+    if (here) {
+      scrollLootTo(here)
+      markLootLevel()
+      return
+    }
+    body.scrollTop = 0
+    markLootLevel()
+  }
+
+  function scrollLootTo(heading) {
+    const body = heading.closest('.mm-loot-body')
+    if (!body) {
+      return
+    }
+    const delta = heading.getBoundingClientRect().top - body.getBoundingClientRect().top
+    body.scrollTop += delta
+  }
+
+  function jumpLootLevel(level) {
+    const body = document.querySelector('#mm-loot .mm-loot-body')
+    if (!body || level == null || level === '') {
+      return
+    }
+    const heading = [...body.querySelectorAll('section:not([hidden]) h2')].find((item) => item.dataset.level === String(level))
+    if (!heading) {
+      return
+    }
+    scrollLootTo(heading)
+    markLootLevel()
+  }
+
+  function lootLanding(body, hereLevel) {
+    const headings = [...body.querySelectorAll('section:not([hidden]) h2')]
+    if (hereLevel != null) {
+      const exact = headings.find((heading) => heading.dataset.level === String(hereLevel))
+      if (exact) {
+        return exact
+      }
+      let fallback = null
+      for (const heading of headings) {
+        const level = Number(heading.dataset.level)
+        if (Number.isFinite(level) && level <= hereLevel) {
+          fallback = heading
+        }
+      }
+      if (fallback) {
+        return fallback
+      }
+    }
+    return headings[0] || null
+  }
+
+  function paintLootCast(character) {
+    const cast = document.querySelector('#mm-loot .mm-cast')
+    if (!cast) {
+      return
+    }
+    const { characters } = arcaneRoster()
+    const active = character ? character.id : ''
+    const signature = `${active}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}`
+    if (cast.dataset.sig === signature) {
+      return
+    }
+    cast.dataset.sig = signature
+    cast.replaceChildren()
+    if (!characters.length) {
+      const note = document.createElement('p')
+      note.className = 'mm-cast-empty'
+      note.textContent = 'Open Arcane Ledger once. Characters show up here.'
+      cast.append(note)
+      return
+    }
+    for (const row of characters) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'mm-cast-row'
+      if (row.id === active) {
+        button.classList.add('mm-on')
+      }
+      const name = document.createElement('span')
+      name.className = 'mm-cast-name'
+      name.textContent = row.name
+      const meta = document.createElement('span')
+      meta.className = 'mm-cast-meta'
+      const label = classLabel[row.class] || row.class || ''
+      meta.textContent = label ? `${row.level} · ${label}` : String(row.level)
+      button.append(name, meta)
+      button.addEventListener('click', () => {
+        chooseCharacter(row.id)
+      })
+      cast.append(button)
+    }
+  }
+
+  function paintLevelControl() {
+    const panel = document.getElementById('mm-loot')
+    const body = panel && panel.querySelector('.mm-loot-body')
+    const range = panel && panel.querySelector('.mm-level-range')
+    if (!range || !body) {
+      return
+    }
+    lootStops = [...body.querySelectorAll('section:not([hidden]) h2')].map((heading) => heading.dataset.level)
+    range.disabled = lootStops.length === 0
+    range.min = '0'
+    range.max = String(Math.max(0, lootStops.length - 1))
+  }
+
+  function markLootLevel() {
+    const panel = document.getElementById('mm-loot')
+    const body = panel && panel.querySelector('.mm-loot-body')
+    if (!body) {
+      return
+    }
+    const edge = body.getBoundingClientRect().top + 16
+    let current = ''
+    for (const heading of body.querySelectorAll('section:not([hidden]) h2')) {
+      if (heading.getBoundingClientRect().top <= edge) {
+        current = heading.dataset.level
+      }
+    }
+    if (!current) {
+      const first = body.querySelector('section:not([hidden]) h2')
+      current = first ? first.dataset.level : ''
+    }
+    const num = panel.querySelector('.mm-level-num')
+    const caption = panel.querySelector('.mm-level-caption')
+    if (num) {
+      num.textContent = !current || current === 'none' ? '—' : current
+    }
+    if (caption) {
+      caption.textContent = current === 'none' ? 'No level' : 'Level'
+    }
+    const range = panel.querySelector('.mm-level-range')
+    if (range && document.activeElement !== range) {
+      const index = lootStops.indexOf(current)
+      if (index >= 0) {
+        range.value = String(index)
+      }
+    }
+  }
+
+  function applyLootView() {
+    const panel = document.getElementById('mm-loot')
+    const body = panel && panel.querySelector('.mm-loot-body')
+    if (!body) {
+      return
+    }
+    const query = lootQuery.trim().toLowerCase()
+    let shown = 0
+    for (const section of body.querySelectorAll('section')) {
+      let visible = 0
+      for (const row of section.querySelectorAll('.mm-loot-row')) {
+        const upgrade = row.querySelector('.mm-grade.mm-up, .mm-grade.mm-want')
+        const text = (row.textContent || '').toLowerCase()
+        const ok = (!query || text.includes(query)) && (!lootUpgrades || Boolean(upgrade))
+        row.hidden = !ok
+        if (ok) {
+          visible += 1
+        }
+      }
+      section.hidden = visible === 0
+      shown += visible
+    }
+    let note = body.querySelector('.mm-loot-none')
+    if (!note && body.querySelector('section')) {
+      note = document.createElement('p')
+      note.className = 'mm-empty mm-loot-none'
+      note.hidden = true
+      body.append(note)
+    }
+    if (note) {
+      note.hidden = shown > 0
+      note.textContent = lootUpgrades && !query ? 'No upgrades in this list.' : 'Nothing matches.'
+    }
+    const count = panel.querySelector('.mm-loot-count')
+    if (count) {
+      count.textContent = body.querySelector('section') ? `${shown} ${shown === 1 ? 'piece' : 'pieces'}` : ''
+    }
+    paintLevelControl()
+    const visible = [...body.querySelectorAll('section:not([hidden]) h2')]
+    if (visible.length) {
+      const edge = body.getBoundingClientRect().top + 16
+      const inView = visible.filter((heading) => heading.getBoundingClientRect().bottom > edge)
+      const place = inView[0]
+      if (!place || place.getBoundingClientRect().top > edge + body.clientHeight) {
+        scrollLootTo(visible[0])
+      }
+    }
+    markLootLevel()
+  }
+
+  function paintChat(lines) {
+    const stuck = document.querySelector('.iw #mm-chat')
+    if (stuck) {
+      stuck.remove()
+    }
+    const host = document.getElementById('mm-gear')
+    let chat = document.getElementById('mm-chat')
+    if (!host || !lines.length) {
+      if (chat) {
+        chat.remove()
+      }
+      return
+    }
+    if (!chat) {
+      chat = document.createElement('div')
+      chat.id = 'mm-chat'
+    }
+    if (chat.parentElement !== host) {
+      host.append(chat)
+    }
+    chat.replaceChildren()
+    for (const line of lines) {
+      if (line.kind === 'stats') {
+        fillStats(chat, line.rows)
+        continue
+      }
+      const row = document.createElement('div')
+      if (line.kind === 'against') {
+        row.append('Against ')
+        const link = document.createElement('a')
+        link.href = `/items/${itemSlug(line.name)}`
+        link.textContent = `[${line.name}]`
+        row.append(link)
+      } else {
+        row.textContent = line.text
+      }
+      chat.append(row)
+    }
+  }
+
+  function readGear() {
+    const rev = GM_getValue('arcane-rev', 0)
+    if (gearCache.rev === rev && gearCache.byName) {
+      return gearCache
+    }
+    gearCache = {
+      rev,
+      characters: GM_getValue('arcane-characters', []),
+      active: GM_getValue('arcane-active', ''),
+      view: GM_getValue('arcane-view', ''),
+      byId: GM_getValue('arcane-byId', {}),
+      byName: GM_getValue('arcane-byName', {}),
+      byNpc: GM_getValue('arcane-byNpc', {}),
+      classWeights: GM_getValue('arcane-class-weights', {}),
+    }
+    return gearCache
+  }
+
+  function wornInSlot(character, item, byId) {
+    const slots = new Set(item.s || [])
+    const worn = []
+    for (const [position, id] of Object.entries(character.wearing || {})) {
+      if (!slots.has(String(position).replace(/\d+$/, ''))) {
+        continue
+      }
+      const other = byId[String(id)]
+      if (other) {
+        worn.push(other)
+      }
+    }
+    return worn
+  }
+
+  function statDelta(next, worn) {
+    const keys = new Set([...(next ? Object.keys(next) : []), ...(worn ? Object.keys(worn) : [])])
+    const ordered = [...statOrder.filter((key) => keys.has(key)), ...[...keys].filter((key) => !statOrder.includes(key))]
+    return ordered
+      .map((key) => ({ key, delta: (Number(next?.[key]) || 0) - (Number(worn?.[key]) || 0) }))
+      .filter((row) => row.delta !== 0)
+  }
+
+  function fillStats(parent, rows) {
+    const line = document.createElement('div')
+    line.className = 'mm-row'
+    if (!rows.length) {
+      const none = document.createElement('span')
+      none.className = 'mm-muted'
+      none.textContent = 'Same stats'
+      line.append(none)
+    }
+    for (const row of rows) {
+      const bit = document.createElement('span')
+      bit.className = row.delta > 0 ? 'mm-up' : 'mm-down'
+      const label = statLabel[row.key] || row.key
+      bit.textContent = `${row.delta > 0 ? '+' : '−'}${Math.abs(row.delta)} ${label}`
+      line.append(bit)
+    }
+    parent.append(line)
+  }
+
+  function ledgerFrame() {
+    if (!document.body) {
+      return null
+    }
+    let frame = document.getElementById('mm-ledger-frame')
+    if (!frame) {
+      frame = document.createElement('iframe')
+      frame.id = 'mm-ledger-frame'
+      frame.hidden = true
+      frame.setAttribute('aria-hidden', 'true')
+      frame.src = 'https://arcaneledger.tools/'
+      document.body.append(frame)
+    }
+    return frame
+  }
+
+  function ensureLedger() {
+    const data = readGear()
+    const hasNpcs = data.byNpc && Object.keys(data.byNpc).length
+    const hasWeights = data.classWeights && Object.keys(data.classWeights).length
+    if (hasNpcs && hasWeights) {
+      return
+    }
+    ledgerFrame()
+  }
+
+  function setArcaneMark(characterId, itemId, mark) {
+    const data = readGear()
+    const key = String(itemId)
+    const characters = (data.characters || []).map((row) => {
+      if (row.id !== characterId) {
+        return row
+      }
+      const marks = { ...(row.marks || {}) }
+      if (mark === 'want' || mark === 'have') {
+        marks[key] = mark
+      } else {
+        delete marks[key]
+      }
+      return { ...row, marks }
+    })
+    GM_setValue('arcane-characters', characters)
+    const queue = GM_getValue('arcane-mark-queue', [])
+    queue.push({ id: characterId, item: Number(itemId), mark })
+    GM_setValue('arcane-mark-queue', queue)
+    GM_setValue('arcane-rev', Number(GM_getValue('arcane-rev', 0)) + 1)
+    gearCache.rev = -1
+    ledgerFrame()
+    syncGear()
+  }
+
+  function syncGear() {
+    const itemMatch = page.location.pathname.match(/^\/items\/([^/]+)$/)
+    const existing = document.getElementById('mm-gear')
+    const stuck = document.querySelector('.iw #mm-chat')
+    if (stuck) {
+      stuck.remove()
+    }
+    if (!itemMatch || itemMatch[1] === 'upgrades') {
+      if (existing) {
+        existing.remove()
+      }
+      return
+    }
+    const title = document.querySelector('main h1')
+    const name = title && title.textContent.trim()
+    if (!title || !name) {
+      return
+    }
+    const data = readGear()
+    const itemId = data.byName?.[gearName(name)]
+    const item = itemId ? data.byId?.[String(itemId)] : null
+    const { characters, character } = arcaneRoster()
+    const localIds = new Set((Array.isArray(data.characters) ? data.characters : []).map((row) => row.id))
+    const signature = JSON.stringify({
+      name,
+      rev: data.rev,
+      view: character && character.id,
+      item: Boolean(item),
+      count: characters.length,
+      names: characters.map((row) => row.id).join(','),
+      mark: character && itemId ? (character.marks || {})[String(itemId)] || '' : '',
+      staticId: staticPrefs().selected,
+      box: 6,
+    })
+    const anchor = gearAnchor() || title
+    let box = existing
+    if (!box) {
+      box = document.createElement('div')
+      box.id = 'mm-gear'
+      anchor.insertAdjacentElement('afterend', box)
+    } else if (box.previousElementSibling !== anchor) {
+      anchor.insertAdjacentElement('afterend', box)
+    }
+    if (box.dataset.sig === signature) {
+      return
+    }
+    box.dataset.sig = signature
+    box.replaceChildren()
+    const head = document.createElement('div')
+    head.className = 'mm-head'
+    const brand = document.createElement('a')
+    brand.className = 'mm-brand'
+    brand.href = 'https://arcaneledger.tools/'
+    brand.target = '_blank'
+    brand.rel = 'noreferrer'
+    brand.innerHTML = brandMarkup
+    const edit = document.createElement('a')
+    edit.href = 'https://arcaneledger.tools/'
+    edit.target = '_blank'
+    edit.rel = 'noreferrer'
+    edit.textContent = 'Edit character'
+    head.append(brand, edit)
+    box.append(head)
+    paintStaticChoices(box)
+    if (!data.byName || !Object.keys(data.byName).length) {
+      paintChat([])
+      const note = document.createElement('div')
+      note.className = 'mm-muted'
+      note.textContent = 'Open Arcane Ledger in this browser once. After that, item pages compare against the gear you have saved there.'
+      box.append(note)
+      return
+    }
+    if (!item) {
+      paintChat([])
+      const note = document.createElement('div')
+      note.className = 'mm-muted'
+      note.textContent = 'Arcane Ledger has no stats for this item yet.'
+      box.append(note)
+      return
+    }
+    if (!character) {
+      paintChat([])
+      const note = document.createElement('div')
+      note.className = 'mm-muted'
+      note.textContent = 'Add a character in Arcane Ledger. This page will then compare the item with what that character has on.'
+      box.append(note)
+      return
+    }
+    const picks = document.createElement('div')
+    picks.className = 'mm-row'
+    for (const row of characters) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = `${row.name} · ${row.level}`
+      button.classList.toggle('mm-on', row.id === character.id)
+      button.addEventListener('click', () => {
+        GM_setValue('arcane-view', row.id)
+        gearCache.view = row.id
+        box.dataset.sig = ''
+        syncGear()
+        paintHunts()
+        paintGrades()
+        paintWearColors()
+      })
+      picks.append(button)
+    }
+    box.append(picks)
+    const who = document.createElement('div')
+    const label = classLabel[character.class] || character.class
+    who.className = 'mm-muted'
+    who.textContent = `${label} · level ${character.level}`
+    box.append(who)
+    const slots = (item.s || []).map((slot) => slot.charAt(0).toUpperCase() + slot.slice(1))
+    const where = document.createElement('div')
+    where.className = 'mm-muted'
+    where.textContent = slots.join(', ') || 'Gear'
+    box.append(where)
+    const allowed = item.c === '*' || (Array.isArray(item.c) && item.c.includes(character.class))
+    if (!allowed) {
+      const blocked = document.createElement('div')
+      blocked.textContent = `${label} can't equip this.`
+      box.append(blocked)
+    }
+    const worn = wornInSlot(character, item, data.byId || {})
+    const already = worn.some((other) => other.i === item.i)
+    const chat = []
+    if (already) {
+      chat.push({ kind: 'text', text: 'You already wear this.' })
+    } else if (!worn.length) {
+      chat.push({ kind: 'text', text: 'That slot is empty.' })
+      chat.push({ kind: 'stats', rows: statDelta(item.t, null) })
+    } else {
+      for (const other of worn) {
+        chat.push({ kind: 'against', name: other.n })
+        chat.push({ kind: 'stats', rows: statDelta(item.t, other.t) })
+      }
+    }
+    paintChat(chat)
+    const named = (people, mark) => people.filter((person) => (person.marks || {})[String(itemId)] === mark).map((person) => person.name)
+    const wanters = named(characters, 'want')
+    const havers = named(characters, 'have')
+    if (wanters.length || havers.length) {
+      const who = document.createElement('div')
+      who.className = 'mm-muted'
+      const bits = []
+      if (wanters.length) {
+        bits.push(`Wanted by ${wanters.join(', ')}`)
+      }
+      if (havers.length) {
+        bits.push(`Have: ${havers.join(', ')}`)
+      }
+      who.textContent = bits.join(' · ')
+      box.append(who)
+    }
+    const marks = document.createElement('div')
+    marks.className = 'mm-row'
+    const current = (character.marks || {})[String(itemId)] || ''
+    if (localIds.has(character.id)) {
+      for (const choice of ['want', 'have']) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = choice === 'want' ? 'mm-want' : 'mm-have'
+        button.classList.toggle('mm-on', current === choice)
+        button.textContent = choice === 'want' ? 'Want' : 'Have'
+        button.addEventListener('click', () => {
+          setArcaneMark(character.id, itemId, current === choice ? '' : choice)
+        })
+        marks.append(button)
+      }
+      box.append(marks)
+    }
+    const drops = Array.isArray(item.z) ? item.z.filter((row) => row && row[0]) : []
+    if (drops.length) {
+      const from = document.createElement('div')
+      from.className = 'mm-muted'
+      from.textContent = drops.map((row) => (row[1] ? `${row[0]}, ${row[1]}` : row[0])).join(' · ')
+      box.append(from)
+    }
+  }
+
+  function syncLeveling() {
+    if (page.location.pathname !== '/leveling') {
+      appliedLeveling = ''
+      const stale = document.getElementById('mm-chars')
+      if (stale) {
+        stale.remove()
+      }
+      return
+    }
+    const controls = findLeveling()
+    if (!controls) {
+      return
+    }
+    let box = document.getElementById('mm-chars')
+    if (!box) {
+      box = document.createElement('div')
+      box.id = 'mm-chars'
+      controls.bar.insertAdjacentElement('afterend', box)
+    }
+    paintCharBar()
+    watchLeveling(controls)
+    paintHunts()
+    const { character } = arcaneRoster()
+    if (!character || levelingLock) {
+      return
+    }
+    const pick = pickFor(character, controls.mode)
+    const sig = `${character.id}:${pick.level}:${pick.class}:${pick.mode}`
+    if (sig === appliedLeveling) {
+      return
+    }
+    if (appliedLeveling.startsWith(`${character.id}:`)) {
+      const previous = appliedLeveling.split(':')
+      const arcaneChanged = previous[1] !== String(pick.level) || previous[2] !== pick.class
+      if (!arcaneChanged) {
+        return
+      }
+    }
+    appliedLeveling = sig
+    if (!samePick(currentPick(controls), pick)) {
+      applyPick(pick)
+    }
+  }
+
+  const huntPositions = [
+    ['primary', 'primary'],
+    ['secondary', 'secondary'],
+    ['range', 'range'],
+    ['ammo', 'ammo'],
+    ['head', 'head'],
+    ['face', 'face'],
+    ['ear1', 'ear'],
+    ['ear2', 'ear'],
+    ['neck', 'neck'],
+    ['shoulders', 'shoulders'],
+    ['back', 'back'],
+    ['chest', 'chest'],
+    ['shirt', 'shirt'],
+    ['wrist1', 'wrist'],
+    ['wrist2', 'wrist'],
+    ['hands', 'hands'],
+    ['finger1', 'finger'],
+    ['finger2', 'finger'],
+    ['waist', 'waist'],
+    ['legs', 'legs'],
+    ['feet', 'feet'],
+    ['belt1', 'belt'],
+    ['belt2', 'belt'],
+    ['belt3', 'belt'],
+  ]
+  const dualWieldLevel = { MNK: 1, ARC: 10, BST: 10, FTR: 10, RNG: 10, ROG: 10, SPB: 10, BRD: 15 }
+  const huntGain = 2
+  let huntCache = { key: '', map: null }
+  let gradeCache = { key: '', map: null }
+
+  function round2(value) {
+    return Math.round(value * 100) / 100
+  }
+
+  function itemRatio(item) {
+    const slots = item.s || []
+    if (slots.length === 1 && slots[0] === 'ammo') {
+      return 0
+    }
+    return item.d && item.y ? (item.d / item.y) * 100 : 0
+  }
+
+  function statOf(item, key) {
+    if (key === 'Ratio') {
+      return itemRatio(item)
+    }
+    const fromStats = Number(item.t?.[key]) || 0
+    if (fromStats) {
+      return fromStats
+    }
+    return Number(item.m?.[String(key).toLowerCase()]) || 0
+  }
+
+  function scoreItem(item, weights) {
+    if (!item) {
+      return 0
+    }
+    let total = 0
+    for (const [key, weight] of Object.entries(weights)) {
+      total += statOf(item, key) * Number(weight || 0)
+    }
+    return round2(total)
+  }
+
+  function weightsFor(character, classWeights) {
+    const own = character.weights
+    if (own && typeof own === 'object' && Object.keys(own).length) {
+      return own
+    }
+    const defaults = classWeights && classWeights[character.class]
+    return defaults && typeof defaults === 'object' ? defaults : {}
+  }
+
+  function canWear(item, character) {
+    if (item.c === '*') {
+      return true
+    }
+    return Array.isArray(item.c) && item.c.includes(character.class)
+  }
+
+  function hasScore(item) {
+    if (item.t && Object.keys(item.t).length) {
+      return true
+    }
+    if (item.m && Object.keys(item.m).length) {
+      return true
+    }
+    return itemRatio(item) > 0
+  }
+
+  function offhandAllowed(item, character) {
+    if (!(item.w || item.d)) {
+      return null
+    }
+    if (character.class === 'WIZ') {
+      return Boolean(Number(character.level) >= 20 && character.dual && item.w === 'mace' && !item.h)
+    }
+    const learned = dualWieldLevel[character.class]
+    return learned != null && Number(character.level) >= learned ? null : false
+  }
+
+  function positionsForItem(item, character) {
+    const slots = new Set(item.s || [])
+    const offhand = offhandAllowed(item, character)
+    const found = []
+    for (const [id, slot] of huntPositions) {
+      if (id === 'secondary') {
+        const ok = offhand ?? (slots.has('secondary') && !item.h)
+        if (ok) {
+          found.push(id)
+        }
+      } else if (slots.has(slot)) {
+        found.push(id)
+      }
+    }
+    return found
+  }
+
+  function majorGain(item, character, byId, weights) {
+    if (!canWear(item, character) || !hasScore(item)) {
+      return 0
+    }
+    const wearing = character.wearing || {}
+    const primary = byId[String(wearing.primary || '')]
+    let best = 0
+    for (const position of positionsForItem(item, character)) {
+      if (position === 'secondary' && primary && primary.h) {
+        continue
+      }
+      const currentId = wearing[position]
+      if (currentId != null && String(currentId) === String(item.i)) {
+        continue
+      }
+      if (item.u && Object.entries(wearing).some(([pos, id]) => pos !== position && String(id) === String(item.i))) {
+        continue
+      }
+      const current = byId[String(currentId || '')]
+      const replaced = position === 'primary' && item.h
+        ? [current, byId[String(wearing.secondary || '')]].filter(Boolean)
+        : current ? [current] : []
+      if (!replaced.length) {
+        continue
+      }
+      const gain = round2(scoreItem(item, weights) - replaced.reduce((sum, row) => sum + scoreItem(row, weights), 0))
+      if (gain > best) {
+        best = gain
+      }
+    }
+    return best
+  }
+
+  function bestGain(item, character, byId, weights) {
+    if (!canWear(item, character) || !hasScore(item)) {
+      return null
+    }
+    const wearing = character.wearing || {}
+    const primary = byId[String(wearing.primary || '')]
+    let best = null
+    let worn = false
+    for (const position of positionsForItem(item, character)) {
+      if (position === 'secondary' && primary && primary.h) {
+        continue
+      }
+      const currentId = wearing[position]
+      if (currentId != null && String(currentId) === String(item.i)) {
+        worn = true
+        continue
+      }
+      if (item.u && Object.entries(wearing).some(([pos, id]) => pos !== position && String(id) === String(item.i))) {
+        continue
+      }
+      const current = byId[String(currentId || '')]
+      const replaced = position === 'primary' && item.h
+        ? [current, byId[String(wearing.secondary || '')]].filter(Boolean)
+        : current ? [current] : []
+      const gain = round2(scoreItem(item, weights) - replaced.reduce((sum, row) => sum + scoreItem(row, weights), 0))
+      if (best === null || gain > best) {
+        best = gain
+      }
+    }
+    if (best === null) {
+      return worn ? { gain: 0, worn: true } : null
+    }
+    return { gain: best, worn: false }
+  }
+
+  function formatGain(gain) {
+    const n = round2(gain)
+    const abs = Math.abs(n)
+    const text = abs.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+    if (n > 0) {
+      return `+${text}`
+    }
+    if (n < 0) {
+      return `−${text}`
+    }
+    return '0'
+  }
+
+  function huntMap() {
+    const data = readGear()
+    const { character } = arcaneRoster()
+    if (!character) {
+      return {}
+    }
+    const weights = weightsFor(character, data.classWeights)
+    const key = `${data.rev}:${character.id}:${character.level}:${JSON.stringify(weights)}`
+    if (huntCache.key === key && huntCache.map) {
+      return huntCache.map
+    }
+    const map = {}
+    const byId = data.byId || {}
+    const marks = character.marks || {}
+    const wantIds = new Set()
+    const haveIds = new Set()
+    for (const [id, mark] of Object.entries(marks)) {
+      if (mark === 'want') {
+        wantIds.add(String(id))
+      } else if (mark === 'have') {
+        haveIds.add(String(id))
+      }
+    }
+    const upgrades = new Map()
+    if (Object.keys(weights).length) {
+      for (const item of Object.values(byId)) {
+        const id = String(item.i)
+        if (wantIds.has(id) || haveIds.has(id)) {
+          continue
+        }
+        const gain = majorGain(item, character, byId, weights)
+        if (gain >= huntGain) {
+          upgrades.set(id, { name: item.n, gain })
+        }
+      }
+    }
+    const push = (npc, kind, name, gain) => {
+      const row = map[npc] || (map[npc] = { want: [], up: [] })
+      const list = row[kind]
+      if (!list.some((entry) => entry.name === name)) {
+        list.push({ name, gain })
+      }
+    }
+    for (const [npc, ids] of Object.entries(data.byNpc || {})) {
+      for (const id of ids) {
+        const keyId = String(id)
+        if (wantIds.has(keyId)) {
+          const item = byId[keyId]
+          if (item) {
+            push(npc, 'want', item.n, 0)
+          }
+        } else if (upgrades.has(keyId)) {
+          const row = upgrades.get(keyId)
+          push(npc, 'up', row.name, row.gain)
+        }
+      }
+    }
+    huntCache = { key, map }
+    return map
+  }
+
+  function huntLine(className, label, rows) {
+    const line = document.createElement('div')
+    line.className = className
+    const shown = rows.slice(0, 2).map((row) => row.name)
+    const extra = rows.length - shown.length
+    line.textContent = `${label} · ${shown.join(', ')}${extra > 0 ? ` +${extra}` : ''}`
+    return line
+  }
+
+  function paintHunts() {
+    if (page.location.pathname !== '/leveling') {
+      return
+    }
+    const map = huntMap()
+    const seen = new Set()
+    for (const link of document.querySelectorAll('main a[href^="/npcs/"]')) {
+      const row = link.closest('li')
+      if (!row || row.closest('.iw') || seen.has(row)) {
+        continue
+      }
+      seen.add(row)
+      const hit = map[gearName(link.textContent)]
+      const want = hit ? hit.want.slice().sort((a, b) => a.name.localeCompare(b.name)) : []
+      const up = hit ? hit.up.slice().sort((a, b) => b.gain - a.gain || a.name.localeCompare(b.name)) : []
+      const sig = `${want.map((row) => row.name).join('|')}~${up.map((row) => row.name).join('|')}`
+      if ((row.dataset.mmHunt || '') === sig) {
+        continue
+      }
+      row.dataset.mmHunt = sig
+      row.classList.toggle('mm-hunt', Boolean(sig))
+      row.classList.toggle('mm-hunt-want', want.length > 0)
+      let note = row.querySelector(':scope > .mm-hunt-note')
+      if (!sig) {
+        if (note) {
+          note.remove()
+        }
+        continue
+      }
+      if (!note) {
+        note = document.createElement('div')
+        note.className = 'mm-hunt-note'
+        row.append(note)
+      }
+      note.replaceChildren()
+      if (want.length) {
+        note.append(huntLine('mm-want', 'Want', want))
+      }
+      if (up.length) {
+        note.append(huntLine('mm-up', 'Upgrade', up))
+      }
+    }
+  }
+
+  function gradeMap() {
+    const data = readGear()
+    const { character } = arcaneRoster()
+    if (!character) {
+      return {}
+    }
+    const weights = weightsFor(character, data.classWeights)
+    const key = `${data.rev}:${character.id}:${character.level}:${JSON.stringify(weights)}`
+    if (gradeCache.key === key && gradeCache.map) {
+      return gradeCache.map
+    }
+    const map = {}
+    if (Object.keys(weights).length) {
+      const marks = character.marks || {}
+      for (const item of Object.values(data.byId || {})) {
+        const result = bestGain(item, character, data.byId, weights)
+        if (!result) {
+          continue
+        }
+        const id = String(item.i)
+        const mark = marks[id] || ''
+        let kind = 'mm-same'
+        if (mark === 'want') {
+          kind = 'mm-want'
+        } else if (mark === 'have') {
+          kind = 'mm-have'
+        } else if (result.gain > 0) {
+          kind = 'mm-up'
+        } else if (result.gain < 0) {
+          kind = 'mm-down'
+        }
+        const text = result.worn ? 'worn' : formatGain(result.gain)
+        map[id] = { kind, text }
+      }
+    }
+    gradeCache = { key, map }
+    return map
+  }
+
+  function paintGrades() {
+    const data = readGear()
+    const grades = gradeMap()
+    for (const link of document.querySelectorAll('main a[href^="/items/"]')) {
+      if (link.closest('.iw, #mm-gear, #mm-chat')) {
+        continue
+      }
+      const id = data.byName[gearName(link.textContent)]
+      const grade = id == null ? null : grades[String(id)]
+      const sig = grade ? `${grade.kind}:${grade.text}` : ''
+      let tag = link.nextElementSibling
+      const has = Boolean(tag && tag.classList && tag.classList.contains('mm-grade'))
+      if ((link.dataset.mmGrade || '') === sig && (sig ? has : !has)) {
+        continue
+      }
+      link.dataset.mmGrade = sig
+      if (!sig) {
+        if (has) {
+          tag.remove()
+        }
+        continue
+      }
+      if (!has) {
+        tag = document.createElement('span')
+        tag.className = 'mm-grade'
+        link.insertAdjacentElement('afterend', tag)
+      }
+      tag.className = `mm-grade ${grade.kind}`
+      tag.textContent = grade.text
+      tag.title = 'Arcane score versus what this character has equipped'
+    }
+  }
+
+  const rarityInk = {
+    common: '#9aa3ad',
+    uncommon: '#4ade80',
+    rare: '#7eb6ff',
+    'very rare': '#d2a4ff',
+    epic: '#d2a4ff',
+    legendary: '#f0c14a',
+    artifact: '#ff8f8f',
+    always: '#86b6ff',
+    few: '#98a1ad',
+  }
+
+  const nightTokens = {
+    '--primary': '216 100% 76%',
+    '--primary-foreground': '216 28% 8%',
+    '--primary-light': '216 100% 84%',
+    '--accent': '216 100% 76%',
+    '--accent-foreground': '216 28% 8%',
+    '--foreground': '40 30% 86%',
+    '--card-foreground': '40 30% 86%',
+    '--muted-foreground': '214 11% 64%',
+    '--card': '214 23% 12%',
+    '--border': '217 20% 22%',
+    '--ingame-link': '120 100% 50%',
+    '--category-blue': '210 90% 52%',
+    '--category-cyan': '185 100% 40%',
+    '--category-green': '145 70% 42%',
+    '--category-purple': '258 90% 66%',
+    '--category-amber': '38 92% 50%',
+    '--category-teal': '174 72% 40%',
+    '--category-red': '4 85% 55%',
+    '--rarity-common': '220 9% 65%',
+    '--rarity-uncommon': '142 69% 58%',
+    '--rarity-rare': '213 93% 68%',
+    '--rarity-epic': '270 95% 75%',
+    '--rarity-legendary': '43 96% 56%',
+  }
+
+  function paintTheme() {
+    const cards = document.querySelectorAll('main .bg-card, main .parchment, main [style*="var(--card)"]')
+    for (const el of cards) {
+      if (el.closest('.iw')) {
+        continue
+      }
+      if (el.dataset.mmNight === '1') {
+        continue
+      }
+      el.dataset.mmNight = '1'
+      for (const [key, value] of Object.entries(nightTokens)) {
+        el.style.setProperty(key, value, 'important')
+      }
+      el.style.setProperty('color', '#e7e0d2', 'important')
+      el.style.setProperty('background-color', '#181e26', 'important')
+      el.style.setProperty('background-image', 'none', 'important')
+      el.style.setProperty('border-color', '#2d3644', 'important')
+      el.style.setProperty('box-shadow', 'none', 'important')
+    }
+    paintWearColors()
+  }
+
+  function paintWearColors() {
+    const { characters, character } = arcaneRoster()
+    const data = readGear()
+    const code = character ? character.class : ''
+    const label = classLabel[code] || code
+    const byName = data.byName || {}
+    const byId = data.byId || {}
+    const grouped = characters.some((person) => person.fromStatic)
+    const castKey = characters.map((person) => `${person.id}:${person.class}`).join(',')
+    for (const link of document.querySelectorAll('main a[href^="/items/"]')) {
+      if (link.closest('.iw')) {
+        continue
+      }
+      const id = byName[gearName(link.textContent)]
+      const item = id == null ? null : byId[String(id)]
+      const wearers = item ? characters.filter((person) => canWear(item, person)) : characters
+      const wanters = item ? characters.filter((person) => (person.marks || {})[String(id)] === 'want') : []
+      let blocked = false
+      let note = ''
+      if (grouped && item) {
+        blocked = wearers.length === 0
+        const bits = []
+        if (wanters.length) {
+          bits.push(`Wanted by ${wanters.map((person) => person.name).join(', ')}`)
+        }
+        if (blocked) {
+          bits.push('Nobody in the static can equip this.')
+        } else if (wearers.length < characters.length) {
+          bits.push(`${wearers.map((person) => person.name).join(', ')} can equip this.`)
+        }
+        note = bits.join(' ')
+      } else if (code && item && !canWear(item, character)) {
+        blocked = true
+        note = `${label} can't equip this.`
+      }
+      const mark = `${blocked ? 'no' : 'yes'}:${castKey}:${note}`
+      if (link.dataset.mmLink === mark) {
+        continue
+      }
+      link.dataset.mmLink = mark
+      link.classList.toggle('mm-cant', blocked)
+      link.style.setProperty('color', blocked ? '#e08a80' : '#00ff00', 'important')
+      if (note) {
+        if (link.dataset.mmTitle == null) {
+          link.dataset.mmTitle = link.getAttribute('title') || ''
+        }
+        link.title = note
+      } else if (link.dataset.mmTitle != null) {
+        if (link.dataset.mmTitle) {
+          link.title = link.dataset.mmTitle
+        } else {
+          link.removeAttribute('title')
+        }
+        delete link.dataset.mmTitle
+      }
+    }
+  }
+
+  function paintInk() {
+    for (const el of document.querySelectorAll('main span')) {
+      if (el.closest('.iw') || el.childElementCount) {
+        continue
+      }
+      const ink = rarityInk[el.textContent.trim().toLowerCase()]
+      if (!ink || el.dataset.mmInk === ink) {
+        continue
+      }
+      el.dataset.mmInk = ink
+      el.style.color = ink
+      if ((el.getAttribute('style') || '').includes('border')) {
+        el.style.borderColor = ink
+      }
+      if ((el.getAttribute('style') || '').includes('background')) {
+        el.style.background = `color-mix(in srgb, ${ink} 16%, transparent)`
+      }
+    }
+  }
+
+  function starTile(svg) {
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
+  }
+
+  const skyFarTile = starTile('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" fill="#fff"><circle cx="460.1" cy="198.4" r="0.99" fill-opacity="0.52"/><circle cx="156.0" cy="209.1" r="0.92" fill-opacity="0.73"/><circle cx="116.7" cy="460.6" r="1.40" fill-opacity="0.98"/><circle cx="171.3" cy="356.7" r="1.12" fill-opacity="0.84"/><circle cx="311.3" cy="12.5" r="0.58" fill-opacity="0.60"/><circle cx="374.7" cy="451.4" r="0.87" fill-opacity="0.42"/><circle cx="319.3" cy="314.4" r="0.76" fill-opacity="0.50"/><circle cx="63.8" cy="185.4" r="0.66" fill-opacity="0.48"/><circle cx="6.0" cy="69.4" r="0.44" fill-opacity="0.55"/><circle cx="354.0" cy="214.9" r="0.68" fill-opacity="0.60"/><circle cx="301.1" cy="62.6" r="1.12" fill-opacity="0.77"/><circle cx="226.2" cy="326.1" r="0.89" fill-opacity="0.59"/><circle cx="195.5" cy="68.7" r="0.43" fill-opacity="0.63"/><circle cx="358.8" cy="140.5" r="0.61" fill-opacity="0.66"/><circle cx="216.0" cy="366.9" r="0.84" fill-opacity="0.59"/><circle cx="12.0" cy="260.3" r="1.44" fill-opacity="0.76"/><circle cx="166.6" cy="50.1" r="1.65" fill-opacity="0.97"/><circle cx="29.2" cy="13.3" r="0.53" fill-opacity="0.58"/><circle cx="208.0" cy="111.3" r="0.71" fill-opacity="0.52"/><circle cx="439.8" cy="477.5" r="0.48" fill-opacity="0.40"/><circle cx="125.3" cy="122.8" r="0.85" fill-opacity="0.46"/><circle cx="441.3" cy="161.2" r="0.94" fill-opacity="0.62"/><circle cx="21.9" cy="382.2" r="0.41" fill-opacity="0.75"/><circle cx="51.0" cy="431.8" r="0.51" fill-opacity="0.50"/><circle cx="155.4" cy="271.6" r="0.57" fill-opacity="0.68"/><circle cx="436.5" cy="388.3" r="0.63" fill-opacity="0.73"/><circle cx="194.6" cy="464.5" r="0.77" fill-opacity="0.70"/><circle cx="393.6" cy="428.3" r="0.65" fill-opacity="0.71"/><circle cx="262.1" cy="11.1" r="0.79" fill-opacity="0.40"/><circle cx="392.2" cy="26.9" r="0.58" fill-opacity="0.60"/><circle cx="225.2" cy="59.1" r="0.52" fill-opacity="0.73"/><circle cx="137.2" cy="414.1" r="0.77" fill-opacity="0.70"/><circle cx="104.1" cy="388.9" r="0.51" fill-opacity="0.69"/><circle cx="280.6" cy="29.5" r="0.94" fill-opacity="0.51"/><circle cx="388.5" cy="45.9" r="0.70" fill-opacity="0.72"/><circle cx="367.6" cy="114.5" r="0.58" fill-opacity="0.48"/><circle cx="27.7" cy="444.6" r="0.97" fill-opacity="0.58"/><circle cx="210.0" cy="330.1" r="0.96" fill-opacity="0.53"/><circle cx="109.3" cy="7.4" r="0.87" fill-opacity="0.46"/><circle cx="47.5" cy="211.7" r="0.87" fill-opacity="0.64"/><circle cx="117.2" cy="159.1" r="0.41" fill-opacity="0.75"/><circle cx="357.1" cy="53.8" r="0.72" fill-opacity="0.45"/><circle cx="329.1" cy="117.1" r="1.45" fill-opacity="0.90"/><circle cx="430.0" cy="73.9" r="1.47" fill-opacity="0.94"/><circle cx="23.3" cy="144.3" r="0.92" fill-opacity="0.61"/><circle cx="252.7" cy="373.6" r="0.56" fill-opacity="0.61"/><circle cx="104.3" cy="262.0" r="0.64" fill-opacity="0.74"/><circle cx="49.7" cy="294.0" r="0.71" fill-opacity="0.41"/><circle cx="346.2" cy="40.6" r="0.88" fill-opacity="0.45"/><circle cx="90.2" cy="331.6" r="0.51" fill-opacity="0.67"/><circle cx="14.0" cy="386.9" r="0.51" fill-opacity="0.54"/><circle cx="277.2" cy="191.4" r="0.99" fill-opacity="0.49"/><circle cx="107.2" cy="301.3" r="0.65" fill-opacity="0.72"/><circle cx="308.3" cy="468.8" r="0.90" fill-opacity="0.52"/><circle cx="371.1" cy="34.2" r="0.69" fill-opacity="0.65"/><circle cx="32.2" cy="244.5" r="0.58" fill-opacity="0.73"/><path fill-opacity=".85" d="M173.9 248.7L174.5 253.0L178.7 253.6L174.5 254.2L173.9 258.4L173.3 254.2L169.0 253.6L173.3 253.0Z"/><path fill-opacity=".85" d="M51.2 179.9L51.8 183.3L55.2 183.9L51.8 184.5L51.2 187.9L50.6 184.5L47.2 183.9L50.6 183.3Z"/><path fill-opacity=".85" d="M375.3 235.4L375.9 240.6L381.1 241.2L375.9 241.8L375.3 247.0L374.7 241.8L369.5 241.2L374.7 240.6Z"/><path fill-opacity=".85" d="M284.6 75.7L285.2 78.7L288.2 79.3L285.2 79.9L284.6 83.0L284.0 79.9L281.0 79.3L284.0 78.7Z"/></svg>')
+  const skyNearTile = starTile('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" fill="#fff"><circle cx="460.1" cy="198.4" r="0.99" fill-opacity="0.52"/><circle cx="171.3" cy="356.7" r="1.12" fill-opacity="0.84"/><circle cx="319.3" cy="314.4" r="0.76" fill-opacity="0.50"/><circle cx="354.0" cy="214.9" r="0.68" fill-opacity="0.60"/><circle cx="195.5" cy="68.7" r="0.43" fill-opacity="0.63"/><circle cx="12.0" cy="260.3" r="1.44" fill-opacity="0.76"/><circle cx="208.0" cy="111.3" r="0.71" fill-opacity="0.52"/><circle cx="441.3" cy="161.2" r="0.94" fill-opacity="0.62"/><circle cx="155.4" cy="271.6" r="0.57" fill-opacity="0.68"/><circle cx="393.6" cy="428.3" r="0.65" fill-opacity="0.71"/><circle cx="225.2" cy="59.1" r="0.52" fill-opacity="0.73"/><circle cx="280.6" cy="29.5" r="0.94" fill-opacity="0.51"/><circle cx="27.7" cy="444.6" r="0.97" fill-opacity="0.58"/><circle cx="47.5" cy="211.7" r="0.87" fill-opacity="0.64"/><circle cx="329.1" cy="117.1" r="1.45" fill-opacity="0.90"/><circle cx="252.7" cy="373.6" r="0.56" fill-opacity="0.61"/><circle cx="346.2" cy="40.6" r="0.88" fill-opacity="0.45"/><circle cx="277.2" cy="191.4" r="0.99" fill-opacity="0.49"/><circle cx="371.1" cy="34.2" r="0.69" fill-opacity="0.65"/><path fill-opacity=".85" d="M173.9 248.7L174.5 253.0L178.7 253.6L174.5 254.2L173.9 258.4L173.3 254.2L169.0 253.6L173.3 253.0Z"/></svg>')
+  const skyTwinkleTile = starTile('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" fill="#fff"><circle cx="58.4" cy="96.2" r="1.7"/><circle cx="301.7" cy="372.5" r="1.5"/><path d="M402.6 128.0L403.3 133.1L408.4 133.8L403.3 134.5L402.6 139.6L401.9 134.5L396.8 133.8L401.9 133.1Z"/><path d="M147.2 318.4L147.8 322.6L152.0 323.2L147.8 323.8L147.2 328.0L146.6 323.8L142.4 323.2L146.6 322.6Z"/></svg>')
+
+  let skyReady = false
+
+  function paintSkyLayer(el, mask, position) {
+    el.style.webkitMask = `${mask} ${position} repeat`
+    el.style.mask = `${mask} ${position} repeat`
+  }
+
+  function startMeteors(el) {
+    if (!el || !el.animate || page.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return
+    }
+    const fly = () => {
+      if (!el.isConnected) {
+        return
+      }
+      if (!document.hidden && document.documentElement.classList.contains('mm-reader')) {
+        const x = page.innerWidth * (0.35 + Math.random() * 0.65)
+        const y = page.innerHeight * Math.random() * 0.35
+        const at = `translate(${x}px, ${y}px) rotate(${-(20 + Math.random() * 20)}deg)`
+        el.animate([
+          { transform: `${at} translateX(0)`, opacity: 0 },
+          { opacity: 1, offset: 0.2 },
+          { transform: `${at} translateX(-360px)`, opacity: 0 },
+        ], { duration: 1100, easing: 'ease-in' })
+      }
+      page.setTimeout(fly, 25000 + Math.random() * 35000)
+    }
+    page.setTimeout(fly, 4000 + Math.random() * 4000)
+  }
+
+  function ensureSky() {
+    if (!document.body) {
+      return
+    }
+    for (const el of document.querySelectorAll('#app > div')) {
+      const style = el.getAttribute('style') || ''
+      if (style.includes('z-index:-2') || style.includes('z-index: -2')) {
+        el.classList.add('mm-hide')
+      }
+    }
+    let sky = document.getElementById('mm-sky')
+    if (!sky) {
+      sky = document.createElement('div')
+      sky.id = 'mm-sky'
+      sky.setAttribute('aria-hidden', 'true')
+      sky.innerHTML = '<div class="mm-far"></div><div class="mm-near"></div><div class="mm-twinkle"><i></i><i></i><i></i></div><i class="mm-meteor"></i>'
+      const far = skyFarTile
+      const near = skyNearTile
+      const twinkle = skyTwinkleTile
+      paintSkyLayer(sky.querySelector('.mm-far'), far, '0 0 / 480px 480px')
+      paintSkyLayer(sky.querySelector('.mm-near'), near, '230px 140px / 720px 720px')
+      const bits = sky.querySelectorAll('.mm-twinkle i')
+      paintSkyLayer(bits[0], twinkle, '0 0 / 480px 480px')
+      paintSkyLayer(bits[1], twinkle, '170px 230px / 480px 480px')
+      paintSkyLayer(bits[2], twinkle, '330px 60px / 480px 480px')
+      document.body.prepend(sky)
+    }
+    if (skyReady) {
+      return
+    }
+    skyReady = true
+    startMeteors(sky.querySelector('.mm-meteor'))
+  }
+
+  function resetFacts() {
+    const drop = document.getElementById('mm-drop')
+    if (drop) {
+      drop.remove()
+    }
+    for (const el of document.querySelectorAll('[data-mm-facts]')) {
+      el.style.marginTop = ''
+      el.style.paddingRight = ''
+      el.style.position = ''
+      el.style.zIndex = ''
+      delete el.dataset.mmFacts
+    }
+  }
+
+  function dropRate(link) {
+    const row = link.closest('tr, li, article, .item-part') || link.parentElement
+    const text = row ? row.innerText : ''
+    const match = text.match(/(\d+(?:\.\d+)?)%/)
+    return match ? Number(match[1]) : 0
+  }
+
+  function zoneSlug(source) {
+    return String(source.zoneHref || '').replace(/^\/zones\//, '').split('/')[0]
+  }
+
+  function dropSources(aside) {
+    const found = []
+    const seen = new Set()
+    const add = (link) => {
+      if (!link) {
+        return
+      }
+      const href = link.getAttribute('href') || ''
+      const slug = href.replace(/^\/npcs\//, '').split('/')[0]
+      if (!slug || seen.has(slug)) {
+        return
+      }
+      seen.add(slug)
+      const row = link.closest('tr, li') || link.parentElement
+      const zone = (row && row.querySelector('a[href^="/zones/"]')) || aside.querySelector('a[href^="/zones/"]')
+      const name = link.textContent.trim()
+      found.push({
+        name,
+        href,
+        slug,
+        zoneName: zone ? zone.textContent.trim() : '',
+        zoneHref: zone ? zone.getAttribute('href') || '' : '',
+        rate: dropRate(link),
+        named: !/^(a|an)\s/i.test(name),
+      })
+    }
+    for (const link of document.querySelectorAll('#where-it-drops a[href^="/npcs/"]')) {
+      add(link)
+    }
+    add(aside.querySelector('a[href^="/npcs/"]'))
+    found.sort((a, b) => Number(b.named) - Number(a.named) || b.rate - a.rate)
+    return found
+  }
+
+  function mapAttempts(sources) {
+    const attempts = []
+    const seen = new Set()
+    for (const source of sources) {
+      const ids = [`npc-${source.slug}`]
+      const zone = zoneSlug(source)
+      if (zone) {
+        ids.push(`npc-${source.slug}-${zone}`)
+      }
+      for (const id of ids) {
+        if (seen.has(id)) {
+          continue
+        }
+        seen.add(id)
+        attempts.push({
+          source,
+          id,
+          src: `https://www.mnmatlas.com/mini/${id}.webp`,
+        })
+      }
+    }
+    return attempts
+  }
+
+  function paintMap(drop, sources) {
+    const attempts = mapAttempts(sources)
+    if (!attempts.length) {
+      return
+    }
+    const map = document.createElement('a')
+    map.className = 'mm-map'
+    map.target = '_blank'
+    map.rel = 'noreferrer'
+    const img = document.createElement('img')
+    let index = 0
+    const showNext = () => {
+      const attempt = attempts[index]
+      index += 1
+      if (!attempt) {
+        map.remove()
+        return
+      }
+      map.href = `https://www.mnmatlas.com/?find=${attempt.id}`
+      img.alt = `${attempt.source.name} on the map`
+      img.src = attempt.src
+    }
+    img.addEventListener('error', showNext)
+    img.addEventListener('load', () => {
+      const attempt = attempts[index - 1]
+      if (!attempt) {
+        return
+      }
+      const who = drop.querySelector('.mm-who')
+      if (who) {
+        who.href = attempt.source.href
+        who.textContent = attempt.source.name
+      }
+      let zone = drop.querySelector('.mm-zone')
+      if (attempt.source.zoneName && attempt.source.zoneHref) {
+        if (!zone) {
+          zone = document.createElement('a')
+          zone.className = 'mm-zone'
+          who.insertAdjacentElement('afterend', zone)
+        }
+        zone.href = attempt.source.zoneHref
+        zone.textContent = attempt.source.zoneName
+      }
+    })
+    map.append(img)
+    drop.append(map)
+    showNext()
+  }
+
+  function paintDrop(aside) {
+    const sources = dropSources(aside)
+    const source = sources[0]
+    const heading = aside.querySelector('h2')
+    if (!source || !source.slug || !heading) {
+      const stale = document.getElementById('mm-drop')
+      if (stale) {
+        stale.remove()
+      }
+      return
+    }
+    let drop = document.getElementById('mm-drop')
+    if (!drop) {
+      drop = document.createElement('div')
+      drop.id = 'mm-drop'
+      heading.insertAdjacentElement('afterend', drop)
+    } else if (drop.previousElementSibling !== heading) {
+      heading.insertAdjacentElement('afterend', drop)
+    }
+    const signature = sources.map((row) => `${row.slug}|${row.zoneHref}`).join(',')
+    if (drop.dataset.sig === signature) {
+      return
+    }
+    drop.dataset.sig = signature
+    drop.replaceChildren()
+    const kicker = document.createElement('div')
+    kicker.className = 'mm-kicker'
+    kicker.textContent = 'Drops from'
+    const who = document.createElement('a')
+    who.className = 'mm-who'
+    who.href = source.href
+    who.textContent = source.name
+    drop.append(kicker, who)
+    if (source.zoneName && source.zoneHref) {
+      const zone = document.createElement('a')
+      zone.className = 'mm-zone'
+      zone.href = source.zoneHref
+      zone.textContent = source.zoneName
+      drop.append(zone)
+    }
+    paintMap(drop, sources)
+    for (const title of aside.querySelectorAll('h3')) {
+      if (/where it comes from/i.test(title.textContent || '')) {
+        const block = title.parentElement
+        if (block) {
+          block.classList.add('mm-hide')
+        }
+      }
+    }
+  }
+
+  let parked = []
+
+  function remember(el) {
+    if (!el || el.dataset.mmParked) {
+      return
+    }
+    parked.push({ el, parent: el.parentElement, next: el.nextElementSibling })
+    el.dataset.mmParked = '1'
+  }
+
+  function restoreParked() {
+    for (const row of parked) {
+      const parent = row.parent
+      if (!row.el || !parent || !parent.isConnected) {
+        continue
+      }
+      if (row.next && row.next.parentElement === parent) {
+        parent.insertBefore(row.el, row.next)
+      } else {
+        parent.append(row.el)
+      }
+      delete row.el.dataset.mmParked
+    }
+    parked = []
+    const rail = document.getElementById('mm-rail')
+    if (rail) {
+      rail.remove()
+    }
+  }
+
+  function columnOf(el) {
+    const grid = el.closest('main .grid')
+    if (!grid) {
+      return null
+    }
+    let node = el
+    while (node.parentElement && node.parentElement !== grid) {
+      node = node.parentElement
+    }
+    return node.parentElement === grid ? node : null
+  }
+
+  function place(el, parent) {
+    if (!el || !parent || el.parentElement === parent) {
+      return
+    }
+    remember(el)
+    parent.append(el)
+  }
+
+  function gearAnchor() {
+    const iw = document.querySelector('main .iw')
+    const title = document.querySelector('main h1')
+    const left = title && title.parentElement
+    if (!iw || !left) {
+      return title
+    }
+    let node = iw
+    while (node.parentElement && node.parentElement !== left) {
+      node = node.parentElement
+    }
+    return node.parentElement === left ? node : title
+  }
+
+  function layoutItem() {
+    const path = page.location.pathname
+    const itemPage = /^\/items\/[^/]+$/.test(path) && !path.endsWith('/upgrades')
+    const title = document.querySelector('main h1')
+    const left = title && title.parentElement
+    if (left) {
+      left.style.paddingRight = ''
+    }
+    const aside = document.querySelector('main aside')
+    const facts = aside && columnOf(aside)
+    if (facts && facts.style) {
+      facts.style.marginTop = ''
+    }
+    if (!itemPage || !title || !left || !left.parentElement) {
+      restoreParked()
+      if (!itemPage) {
+        resetFacts()
+      }
+      return
+    }
+    const row = left.parentElement
+    let rail = document.getElementById('mm-rail')
+    if (!rail) {
+      rail = document.createElement('div')
+      rail.id = 'mm-rail'
+    }
+    if (rail.parentElement !== row) {
+      row.append(rail)
+    }
+    const iw = document.querySelector('main .iw')
+    if (iw) {
+      const win = columnOf(iw)
+      if (win && win !== left) {
+        place(win, left)
+      }
+    }
+    const game = [...document.querySelectorAll('main button')].find((button) => button.textContent.trim() === 'Game Link')
+    if (game && game.parentElement && !rail.contains(game)) {
+      place(game.parentElement, rail)
+      if (rail.firstElementChild !== game.parentElement) {
+        rail.prepend(game.parentElement)
+      }
+    }
+    if (aside && facts && facts !== rail) {
+      place(facts, rail)
+      facts.classList.add('mm-facts')
+      paintDrop(aside)
+    }
+  }
+
+  function syncFacts() {
+    layoutItem()
+  }
+
+  function releasePage() {
+    restoreParked()
+    document.documentElement.classList.remove('mm-search', 'mm-read')
+    document.documentElement.style.removeProperty('--mm-header')
+    lootOpen = false
+    const lootButton = document.querySelector('button[data-mm-loot]')
+    if (lootButton) {
+      lootButton.remove()
+    }
+    for (const id of ['mm-sky', 'mm-gear', 'mm-chat', 'mm-chars', 'mm-brand', 'mm-arcane-nav', 'mm-ledger-link', 'mm-ledger-frame', 'mm-reader-bar', 'mm-theme-toggle', 'mm-loot']) {
+      const el = document.getElementById(id)
+      if (el) {
+        el.remove()
+      }
+    }
+    skyReady = false
+    resetFacts()
+    unpinHeader()
+    for (const el of document.querySelectorAll('.mm-hide, .mm-quiet, .mm-frame')) {
+      el.classList.remove('mm-hide', 'mm-quiet', 'mm-frame')
+    }
+    for (const el of document.querySelectorAll('[data-mm-ink]')) {
+      el.style.color = ''
+      el.style.borderColor = ''
+      el.style.background = ''
+      delete el.dataset.mmInk
+    }
+    const nightKeys = [...Object.keys(nightTokens), 'color', 'background-color', 'background-image', 'border-color', 'box-shadow']
+    for (const el of document.querySelectorAll('[data-mm-night]')) {
+      for (const key of nightKeys) {
+        el.style.removeProperty(key)
+      }
+      delete el.dataset.mmNight
+    }
+    for (const link of document.querySelectorAll('a[data-mm-link]')) {
+      link.style.removeProperty('color')
+      link.classList.remove('mm-cant')
+      if (link.dataset.mmTitle != null) {
+        if (link.dataset.mmTitle) {
+          link.title = link.dataset.mmTitle
+        } else {
+          link.removeAttribute('title')
+        }
+        delete link.dataset.mmTitle
+      }
+      delete link.dataset.mmLink
+    }
+    for (const tag of document.querySelectorAll('span.mm-grade, .mm-hunt-note')) {
+      tag.remove()
+    }
+    for (const row of document.querySelectorAll('[data-mm-hunt]')) {
+      delete row.dataset.mmHunt
+    }
+  }
+
+  function refresh() {
+    applyMode()
+    ensureSwitch()
+    if (!readerOn()) {
+      releasePage()
+      addStyle()
+      quietPage()
+      return
+    }
+    addStyle()
+    watchPage()
+    pageKind()
+    stripChrome()
+    ensureBrand()
+    ensureArcaneNav()
+    ensureLootButton()
+    pinHeader()
+    hideEmptyChrome()
+    paintFrames()
+    ensureSky()
+    layoutItem()
+    paintTheme()
+    paintInk()
+    syncLeveling()
+    syncGear()
+    paintGrades()
+    ensureLedger()
+    ensureLoot()
+  }
+
+  let queued = 0
+  let pageObserver = null
+  function queue() {
+    window.clearTimeout(queued)
+    queued = window.setTimeout(refresh, 80)
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (!readerOn()) {
+      return
+    }
+    if (event.key === 'Escape' && lootOpen) {
+      lootOpen = false
+      ensureLoot()
+      return
+    }
+    if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
+      return
+    }
+    const target = event.target
+    if (target instanceof HTMLElement) {
+      const typing = target.closest('input, textarea, select, [contenteditable="true"]')
+      if (typing) {
+        return
+      }
+    }
+    const input = visibleHeaderSearch()
+    if (!input) {
+      return
+    }
+    event.preventDefault()
+    input.focus()
+    input.select()
+  })
+
+  applyMode()
+  addStyle()
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', refresh, { once: true })
+  } else {
+    refresh()
+  }
+
+  page.addEventListener('popstate', queue)
+  const pushState = page.history.pushState
+  page.history.pushState = function () {
+    const result = pushState.apply(this, arguments)
+    queue()
+    return result
+  }
+  const replaceState = page.history.replaceState
+  page.history.replaceState = function () {
+    const result = replaceState.apply(this, arguments)
+    queue()
+    return result
+  }
+
+  page.setInterval(() => {
+    if (!readerOn()) {
+      return
+    }
+    refreshStaticCast()
+    if (GM_getValue('arcane-rev', 0) !== gearCache.rev) {
+      syncLeveling()
+      syncGear()
+      paintGrades()
+      if (lootOpen) {
+        ensureLoot()
+      }
+    }
+  }, 2000)
+
+  page.addEventListener('mm-statics', () => {
+    gradeCache = { key: '', map: null }
+    huntCache = { key: '', map: null }
+    const gear = document.getElementById('mm-gear')
+    if (gear) {
+      gear.dataset.sig = ''
+    }
+    const chars = document.getElementById('mm-chars')
+    if (chars) {
+      chars.dataset.sig = ''
+    }
+    const cast = document.querySelector('#mm-loot .mm-cast')
+    if (cast) {
+      cast.dataset.sig = ''
+    }
+    syncGear()
+    paintGrades()
+    paintWearColors()
+    paintCharBar()
+    if (lootOpen) {
+      ensureLoot()
+    }
+  })
+
+  function watchPage() {
+    if (pageObserver || !document.body) {
+      return
+    }
+    pageObserver = new MutationObserver(queue)
+    pageObserver.observe(document.body, { childList: true, subtree: true })
+  }
+  function quietPage() {
+    if (!pageObserver) {
+      return
+    }
+    pageObserver.disconnect()
+    pageObserver = null
+  }
+})()
+
+const staticRoom = 'https://grgqazqlibuipeijidxv.supabase.co'
+const staticRoomKey = 'sb_publishable__w5U8KBoOQxkNM9hc-2EUw_XvQY9J3m'
+
+function staticRoster() {
+  return {
+    characters: GM_getValue('arcane-characters', []),
+    byId: GM_getValue('arcane-byId', {}),
+  }
+}
+
+function staticPrefs() {
+  const saved = GM_getValue('static-prefs', {})
+  if (!saved || typeof saved !== 'object') {
+    return { selected: '', publish: {} }
+  }
+  return {
+    selected: typeof saved.selected === 'string' ? saved.selected : '',
+    publish: saved.publish && typeof saved.publish === 'object' ? saved.publish : {},
+  }
+}
+
+function saveStaticPrefs(prefs) {
+  GM_setValue('static-prefs', {
+    selected: typeof prefs.selected === 'string' ? prefs.selected : '',
+    publish: prefs.publish && typeof prefs.publish === 'object' ? prefs.publish : {},
+  })
+}
+
+function staticView() {
+  const id = GM_getValue('arcane-view', '')
+  return typeof id === 'string' ? id : ''
+}
+
+function saveStaticView(id) {
+  if (typeof id === 'string' && id) {
+    GM_setValue('arcane-view', id)
+  }
+}
+
+function staticSecret(id) {
+  const saved = GM_getValue('static-secrets', {})
+  const all = saved && typeof saved === 'object' ? saved : {}
+  if (typeof all[id] === 'string' && all[id].length >= 16) {
+    return all[id]
+  }
+  all[id] = crypto.randomUUID()
+  GM_setValue('static-secrets', all)
+  return all[id]
+}
+
+function rememberSheets(sheets, groups) {
+  const target = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
+  const people = (Array.isArray(sheets) ? sheets : []).map((row) => ({
+    id: row.character_id,
+    name: row.name,
+    class: row.class,
+    level: row.level,
+    wearing: row.wearing || {},
+    marks: row.marks || {},
+    weights: {},
+    dual: false,
+    fromStatic: true,
+  })).filter((row) => row.id && row.name && row.class)
+  target.__mmSheets = people
+  if (groups) {
+    target.__mmGroups = groups
+  }
+  target.dispatchEvent(new CustomEvent('mm-statics'))
+}
+
+let staticFetchAt = 0
+let staticFetchFor = ''
+let staticFetchBusy = false
+
+function refreshStaticCast(force) {
+  if (staticFetchBusy) {
+    return
+  }
+  const id = staticPrefs().selected || ''
+  const now = Date.now()
+  if (!force && staticFetchFor === `groups:${id}` && now - staticFetchAt < 20000) {
+    return
+  }
+  staticFetchBusy = true
+  const headers = {
+    apikey: staticRoomKey,
+    Authorization: 'Bearer ' + staticRoomKey,
+  }
+  const fail = () => {
+    staticFetchBusy = false
+  }
+  GM_xmlhttpRequest({
+    method: 'GET',
+    url: staticRoom + '/rest/v1/statics?select=id,name&order=name.asc',
+    headers,
+    onload(list) {
+      let groups = []
+      try {
+        groups = JSON.parse(list.responseText)
+      } catch {
+        groups = []
+      }
+      groups = Array.isArray(groups) ? groups : []
+      if (!id) {
+        staticFetchBusy = false
+        staticFetchAt = Date.now()
+        staticFetchFor = 'groups:'
+        rememberSheets([], groups)
+        return
+      }
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url: `${staticRoom}/rest/v1/sheets?static_id=eq.${encodeURIComponent(id)}&select=character_id,name,class,level,wearing,marks`,
+        headers,
+        onload(res) {
+          let sheets = []
+          try {
+            sheets = JSON.parse(res.responseText)
+          } catch {
+            sheets = []
+          }
+          staticFetchBusy = false
+          staticFetchAt = Date.now()
+          staticFetchFor = `groups:${id}`
+          rememberSheets(Array.isArray(sheets) ? sheets : [], groups)
+        },
+        onerror: fail,
+      })
+    },
+    onerror: fail,
+  })
+}
+
+function pushStaticSheets() {
+  const prefs = staticPrefs()
+  const characters = GM_getValue('arcane-characters', [])
+  if (!Array.isArray(characters) || characters.length === 0) {
+    return
+  }
+  const jobs = []
+  for (const [groupId, ids] of Object.entries(prefs.publish)) {
+    if (!Array.isArray(ids)) {
+      continue
+    }
+    for (const id of ids) {
+      const character = characters.find((row) => row && row.id === id)
+      if (character && character.name && character.class) {
+        jobs.push([groupId, character])
+      }
+    }
+  }
+  for (const [groupId, character] of jobs) {
+    const wearing = {}
+    for (const [slot, id] of Object.entries(character.wearing || {})) {
+      const num = Number(id)
+      if (slot && Number.isFinite(num)) {
+        wearing[slot] = num
+      }
+    }
+    const marks = {}
+    for (const [id, mark] of Object.entries(character.marks || {})) {
+      if (mark === 'have' || mark === 'want') {
+        marks[String(id)] = mark
+      }
+    }
+    GM_xmlhttpRequest({
+      method: 'POST',
+      url: staticRoom + '/rest/v1/rpc/publish_sheet',
+      headers: {
+        apikey: staticRoomKey,
+        Authorization: 'Bearer ' + staticRoomKey,
+        'Content-Type': 'application/json',
+      },
+      data: JSON.stringify({
+        p_static_id: groupId,
+        p_character_id: character.id,
+        p_name: character.name,
+        p_class: character.class,
+        p_level: Number(character.level) || 1,
+        p_wearing: wearing,
+        p_marks: marks,
+        p_secret: staticSecret(character.id),
+      }),
+      onload() {},
+      onerror() {},
+    })
+  }
+}
+
+function watchLedger() {
+  const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
+  let lastRaw = ''
+  let itemsAt = ''
+  try {
+    itemsAt = GM_getValue('arcane-items-at', '')
+  } catch {
+    itemsAt = ''
+  }
+
+  function bump() {
+    GM_setValue('arcane-rev', Number(GM_getValue('arcane-rev', 0)) + 1)
+  }
+
+  function applyQueue() {
+    let queue = []
+    try {
+      queue = GM_getValue('arcane-mark-queue', [])
+    } catch {
+      return
+    }
+    if (!Array.isArray(queue) || !queue.length) {
+      return
+    }
+    let raw = ''
+    try {
+      raw = page.localStorage.getItem('arcane-ledger-v2') || ''
+    } catch {
+      return
+    }
+    if (!raw) {
+      return
+    }
+    let state
+    try {
+      state = JSON.parse(raw)
+    } catch {
+      return
+    }
+    const left = []
+    let changed = false
+    for (const job of queue) {
+      const character = state.characters && state.characters[job.id]
+      if (!character) {
+        left.push(job)
+        continue
+      }
+      if (!character.marks || typeof character.marks !== 'object') {
+        character.marks = {}
+      }
+      const key = String(job.item)
+      if (job.mark === 'want' || job.mark === 'have') {
+        if (character.marks[key] !== job.mark) {
+          character.marks[key] = job.mark
+          changed = true
+        }
+      } else if (Object.prototype.hasOwnProperty.call(character.marks, key)) {
+        delete character.marks[key]
+        changed = true
+      }
+    }
+    GM_setValue('arcane-mark-queue', left)
+    if (!changed) {
+      return
+    }
+    page.localStorage.setItem('arcane-ledger-v2', JSON.stringify(state))
+    lastRaw = ''
+    if (document.visibilityState === 'hidden' && page.parent === page) {
+      page.location.reload()
+    }
+  }
+
+  function publishCharacters() {
+    let raw = ''
+    try {
+      raw = page.localStorage.getItem('arcane-ledger-v2') || ''
+    } catch {
+      return
+    }
+    if (!raw || raw === lastRaw) {
+      return
+    }
+    lastRaw = raw
+    let state
+    try {
+      state = JSON.parse(raw)
+    } catch {
+      return
+    }
+    const characters = Object.entries(state.characters || {})
+      .map(([id, row]) => ({
+        id,
+        name: row.name,
+        class: row.class,
+        level: row.level,
+        wearing: row.wearing || {},
+        marks: row.marks || {},
+        weights: row.weights && typeof row.weights === 'object' ? row.weights : {},
+        dual: Boolean(row.dualWield),
+      }))
+      .filter((row) => row.name && row.class)
+    GM_setValue('arcane-characters', characters)
+    GM_setValue('arcane-active', state.active || '')
+    bump()
+    pushStaticSheets()
+  }
+
+  function npcKey(name) {
+    return String(name || '').normalize('NFKC').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase()
+  }
+
+  async function publishClassWeights() {
+    if (GM_getValue('arcane-class-weights', null)) {
+      return false
+    }
+    const response = await page.fetch('https://arcaneledger.tools/data/classes.json', { cache: 'force-cache' })
+    if (!response.ok) {
+      return false
+    }
+    const classes = await response.json()
+    const weights = {}
+    for (const [code, row] of Object.entries(classes)) {
+      if (row && row.weights && typeof row.weights === 'object') {
+        weights[code] = row.weights
+      }
+    }
+    GM_setValue('arcane-class-weights', weights)
+    return true
+  }
+
+  async function publishItems() {
+    try {
+      const storedWeights = await publishClassWeights()
+      const response = await page.fetch('https://arcaneledger.tools/data/items.json', { cache: 'no-cache' })
+      if (!response.ok) {
+        if (storedWeights) {
+          bump()
+        }
+        return
+      }
+      const json = await response.json()
+      const generated = String(json.generated || '')
+      if (generated && generated === itemsAt && GM_getValue('arcane-byName', null) && GM_getValue('arcane-byNpc', null)) {
+        if (storedWeights) {
+          bump()
+        }
+        return
+      }
+      const byId = {}
+      const byName = {}
+      const byNpc = {}
+      for (const item of json.items || []) {
+        const id = String(item.id)
+        const row = {
+          i: item.id,
+          n: item.name,
+          s: item.slots || [],
+          t: item.stats || {},
+          c: Array.isArray(item.classes) && item.classes.length >= 18 ? '*' : item.classes || [],
+          z: (item.drops || []).slice(0, 3).map((drop) => [drop.npc, drop.zone]),
+        }
+        if (Number.isFinite(item.level)) {
+          row.l = item.level
+        }
+        if (item.dmg && item.delay) {
+          row.d = item.dmg
+          row.y = item.delay
+        }
+        if (item.twoHand) {
+          row.h = true
+        }
+        if (item.weapon) {
+          row.w = item.weapon
+        }
+        if (Array.isArray(item.flags) && (item.flags.includes('Lore') || item.flags.includes('Unique'))) {
+          row.u = true
+        }
+        if (item.instruments) {
+          row.m = item.instruments
+        }
+        byId[id] = row
+        const key = npcKey(item.name)
+        if (key && !byName[key]) {
+          byName[key] = item.id
+        }
+        for (const drop of item.drops || []) {
+          const npc = npcKey(drop.npc)
+          if (!npc) {
+            continue
+          }
+          const list = byNpc[npc] || (byNpc[npc] = [])
+          if (!list.includes(item.id)) {
+            list.push(item.id)
+          }
+        }
+      }
+      GM_setValue('arcane-byId', byId)
+      GM_setValue('arcane-byName', byName)
+      GM_setValue('arcane-byNpc', byNpc)
+      GM_setValue('arcane-items-at', generated)
+      itemsAt = generated
+      bump()
+    } catch {
+      /* The ledger page still works if the item file is unavailable. */
+    }
+  }
+
+  applyQueue()
+  publishCharacters()
+  publishItems()
+  page.setInterval(() => {
+    applyQueue()
+    publishCharacters()
+  }, 2000)
+}
