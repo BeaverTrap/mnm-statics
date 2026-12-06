@@ -28,8 +28,137 @@
     #statics {
       display: grid;
       grid-template-columns: 280px minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
       min-height: 100vh;
     }
+    .site-banner {
+      grid-column: 1 / -1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 18px 12px;
+      border-bottom: 1px solid var(--line);
+      background: #141920;
+    }
+    .site-banner-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .site-switch {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      padding: 3px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(17, 21, 27, 0.92);
+      font: 600 12px/1 "IBM Plex Mono", ui-monospace, monospace;
+      letter-spacing: 0.04em;
+    }
+    .site-switch a {
+      border-radius: 999px;
+      padding: 6px 10px;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .site-switch a:hover { color: var(--text); text-decoration: none; }
+    .site-switch a[aria-current="page"] {
+      background: #1f2630;
+      color: var(--text);
+    }
+    .site-switch span { color: var(--line); padding: 0 1px; }
+    .site-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+    }
+    .site-bar-label {
+      margin: 0;
+      min-width: 58px;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .site-bar a {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 4px 9px;
+      color: var(--muted);
+      font-family: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .site-bar a:hover { border-color: var(--accent); color: var(--text); text-decoration: none; }
+    .site-arcane a[aria-current="page"] {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .static-levels {
+      margin: 0 0 18px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #141920;
+    }
+    .level-inputs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 8px 0;
+    }
+    .level-inputs label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .level-inputs input { width: 7rem; }
+    .level-range {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .level-value {
+      margin: 0;
+      font-family: "IM Fell English SC", Georgia, serif;
+      font-size: 28px;
+    }
+    .level-result {
+      margin: 0 0 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+    }
+    .level-result.is-in { border-color: var(--have); }
+    .level-result.is-out { border-color: #e07a6e; }
+    .level-verdict { margin: 0; font-weight: 700; }
+    .level-rules { color: var(--muted); font-size: 14px; }
+    .level-rules p { margin: 0 0 6px; }
+    .level-brackets {
+      width: 100%;
+      max-width: 280px;
+      border-collapse: collapse;
+      margin: 4px 0 8px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+    }
+    .level-brackets th, .level-brackets td {
+      padding: 3px 8px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+    }
+    .level-brackets tr.is-you td { color: #a3e635; }
     .static-side {
       border-right: 1px solid var(--line);
       padding: 22px 16px;
@@ -249,7 +378,7 @@
       margin: 0;
     }
     @media (max-width: 800px) {
-      body { grid-template-columns: 1fr; }
+      #statics { grid-template-columns: 1fr; }
       .static-side { border-right: 0; border-bottom: 1px solid var(--line); }
       .static-status { left: 16px; }
     }
@@ -257,8 +386,38 @@
 </head>
 <body>
   <div id="statics">
+    <header class="site-banner">
+      <div class="site-banner-top">
+        <p class="static-brand">Statics</p>
+        <div class="site-switch" role="group" aria-label="Sites">
+          <a href="https://monstersandmemories.wiki/">wiki</a>
+          <span aria-hidden="true">/</span>
+          <a href="https://arcaneledger.tools/">arcane</a>
+          <span aria-hidden="true">/</span>
+          <a href="./" aria-current="page">statics</a>
+        </div>
+      </div>
+      <nav class="site-bar site-wiki" aria-label="Wiki">
+        <p class="site-bar-label">Wiki</p>
+        <a href="https://monstersandmemories.wiki/classes">Characters</a>
+        <a href="https://monstersandmemories.wiki/zones">World</a>
+        <a href="https://monstersandmemories.wiki/items">Items</a>
+        <a href="https://monstersandmemories.wiki/tradeskills">Crafting</a>
+        <a href="https://monstersandmemories.wiki/leveling">Adventuring</a>
+        <a href="https://monstersandmemories.wiki/guilds">Community</a>
+        <a href="https://monstersandmemories.wiki/character-planner">Player Tools</a>
+      </nav>
+      <nav class="site-bar site-arcane" aria-label="Arcane Ledger">
+        <p class="site-bar-label">Arcane</p>
+        <a href="https://arcaneledger.tools/">Characters</a>
+        <a href="https://arcaneledger.tools/upgrades">Upgrades</a>
+        <a href="https://arcaneledger.tools/best-in-slot">Best in Slot</a>
+        <a href="https://arcaneledger.tools/camps">Camps</a>
+        <a href="https://arcaneledger.tools/items">Items</a>
+        <a href="./" aria-current="page">Statics</a>
+      </nav>
+    </header>
     <aside class="static-side">
-      <p class="static-brand">Statics</p>
       <a class="static-install" href="https://cdn.jsdelivr.net/gh/BeaverTrap/mnm-statics@main/mnm-wiki-reader.user.js">Install wiki skin</a>
       <p class="static-side-links"><a href="https://arcaneledger.tools/" target="_blank" rel="noreferrer">Open Arcane Ledger</a></p>
       <form class="static-create">
@@ -269,10 +428,43 @@
     </aside>
     <main class="static-main">
       <div class="static-people"></div>
+      <section class="static-levels" aria-label="Party XP">
+        <p class="static-kicker">Levels</p>
+        <p class="level-you static-note"></p>
+        <div class="level-inputs">
+          <label>Lowest in party
+            <input class="level-low" type="number" min="1" max="60" step="1" inputmode="numeric">
+          </label>
+          <label>Highest in party
+            <input class="level-high" type="number" min="1" max="60" step="1" inputmode="numeric">
+          </label>
+        </div>
+        <div class="level-out"></div>
+        <div class="level-rules">
+          <p class="static-kicker">Party XP</p>
+          <p>Until 15, within 5 of the highest person. From 15 up, the lowest has to be at least two-thirds of the highest.</p>
+          <p class="static-kicker">PvP</p>
+          <p>Not the same window. Kravvin uses the lower person’s bracket, and PvP starts at level 4.</p>
+          <table class="level-brackets">
+            <thead>
+              <tr><th>Levels</th><th>Range</th></tr>
+            </thead>
+            <tbody>
+              <tr data-min="4" data-max="9"><td>4–9</td><td>±2</td></tr>
+              <tr data-min="10" data-max="19"><td>10–19</td><td>±4</td></tr>
+              <tr data-min="20" data-max="29"><td>20–29</td><td>±6</td></tr>
+              <tr data-min="30" data-max="39"><td>30–39</td><td>±8</td></tr>
+              <tr data-min="40" data-max="60"><td>40+</td><td>±10</td></tr>
+            </tbody>
+          </table>
+          <p class="level-pvp"></p>
+          <p>Opting into higher PvP, or standing in a free-for-all area, is what lets levels outside that window fight.</p>
+        </div>
+      </section>
       <div class="static-detail"></div>
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=160"></script>
+  <script src="statics.js?v=161"></script>
 </body>
 </html>

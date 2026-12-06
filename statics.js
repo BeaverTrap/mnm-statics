@@ -57,6 +57,8 @@
   let itemIndex = {}
   let prefs = { selected: '', publish: {} }
   let status = ''
+  let levelLowTouched = false
+  let levelHighTouched = false
 
   function localSnapshot() {
     const raw = document.documentElement.dataset.mmRoster
@@ -753,9 +755,192 @@
     panel.append(block)
   }
 
+  function yourLevel() {
+    const { characters } = localRoster()
+    const id = viewId(characters)
+    const row = characters.find((person) => person.id === id)
+    return row ? Math.trunc(Number(row.level) || 0) : 0
+  }
+
+  function minPartyXpLevel(highest) {
+    const top = Math.trunc(Number(highest) || 0)
+    if (top < 1) {
+      return 0
+    }
+    if (top <= 15) {
+      return Math.max(1, top - 5)
+    }
+    return Math.ceil((top * 2) / 3)
+  }
+
+  function maxPartyXpLevel(lowest) {
+    const bottom = Math.trunc(Number(lowest) || 0)
+    if (bottom < 1) {
+      return 0
+    }
+    if (bottom <= 10) {
+      return bottom + 5
+    }
+    return Math.floor((bottom * 3) / 2)
+  }
+
+  function partyXpEligible(level, highest) {
+    const mine = Math.trunc(Number(level) || 0)
+    const top = Math.trunc(Number(highest) || 0)
+    if (mine < 1 || top < 1) {
+      return false
+    }
+    return mine >= minPartyXpLevel(top)
+  }
+
+  const pvpBrackets = [
+    { min: 4, max: 9, spread: 2 },
+    { min: 10, max: 19, spread: 4 },
+    { min: 20, max: 29, spread: 6 },
+    { min: 30, max: 39, spread: 8 },
+    { min: 40, max: 60, spread: 10 },
+  ]
+
+  function pvpSpread(level) {
+    const value = Math.trunc(Number(level) || 0)
+    const bracket = pvpBrackets.find((row) => value >= row.min && value <= row.max)
+    return bracket ? bracket.spread : 0
+  }
+
+  function pvpRange(level) {
+    const value = Math.trunc(Number(level) || 0)
+    const spread = pvpSpread(value)
+    if (!spread) {
+      return null
+    }
+    let low = value
+    for (let candidate = 4; candidate < value; candidate += 1) {
+      if (value - candidate <= pvpSpread(candidate)) {
+        low = candidate
+        break
+      }
+    }
+    return { low, high: Math.min(60, value + spread), spread }
+  }
+
+  function suggestedLevels() {
+    const yours = yourLevel()
+    const levels = sheets.map((sheet) => Math.trunc(Number(sheet.level) || 0)).filter((level) => level > 0)
+    if (levels.length) {
+      return { low: String(Math.min(...levels)), high: String(Math.max(...levels)), yours }
+    }
+    if (yours > 0) {
+      return { low: String(yours), high: String(yours), yours }
+    }
+    return { low: '', high: '', yours }
+  }
+
+  function paintLevels(root) {
+    const box = root.querySelector('.static-levels')
+    if (!box) {
+      return
+    }
+    const suggested = suggestedLevels()
+    const lowInput = box.querySelector('.level-low')
+    const highInput = box.querySelector('.level-high')
+    if (lowInput && document.activeElement !== lowInput && !levelLowTouched) {
+      lowInput.value = suggested.low
+    }
+    if (highInput && document.activeElement !== highInput && !levelHighTouched) {
+      highInput.value = suggested.high
+    }
+    const yours = suggested.yours
+    const youLine = box.querySelector('.level-you')
+    youLine.textContent = yours > 0
+      ? ('Your level ' + yours)
+      : 'Uses the levels in this static. Type a party if you want a different band.'
+    const lowest = Math.trunc(Number(lowInput && lowInput.value) || 0)
+    const highest = Math.trunc(Number(highInput && highInput.value) || 0)
+    const out = box.querySelector('.level-out')
+    out.replaceChildren()
+    for (const row of box.querySelectorAll('.level-brackets tbody tr')) {
+      const min = Number(row.dataset.min)
+      const max = Number(row.dataset.max)
+      row.classList.toggle('is-you', yours >= min && yours <= max)
+    }
+    const pvp = box.querySelector('.level-pvp')
+    const fight = yours > 0 ? pvpRange(yours) : null
+    if (fight) {
+      pvp.textContent = 'At ' + yours + ' you can fight ' + fight.low + '–' + fight.high + '. Your own bracket is ±' + fight.spread + '; a lower player’s tighter bracket is what cuts the bottom off.'
+    } else if (yours > 0) {
+      pvp.textContent = 'Below 4 you are out of PvP range.'
+    } else {
+      pvp.textContent = ''
+    }
+    if (lowest < 1 || highest < 1) {
+      return
+    }
+    const floor = minPartyXpLevel(highest)
+    const ceiling = maxPartyXpLevel(lowest)
+    const floorMath = highest <= 15
+      ? (highest + ' − 5 = ' + floor)
+      : (highest + ' × ⅔ = ' + ((highest * 2) / 3).toFixed(2) + ' → ' + floor)
+    const ceilingMath = lowest <= 10
+      ? (lowest + ' + 5 = ' + ceiling)
+      : (lowest + ' × 1½ = ' + ((lowest * 3) / 2).toFixed(2) + ' → ' + ceiling)
+    const range = document.createElement('div')
+    range.className = 'level-range'
+    range.setAttribute('role', 'group')
+    range.setAttribute('aria-label', 'Party band')
+    for (const stat of [
+      ['Need at least', String(floor), floorMath, 'from top ' + highest],
+      ['Top can be', String(ceiling), ceilingMath, 'from low ' + lowest],
+    ]) {
+      const block = document.createElement('div')
+      const label = document.createElement('p')
+      label.className = 'static-kicker'
+      label.textContent = stat[0]
+      const value = document.createElement('p')
+      value.className = 'level-value'
+      value.textContent = stat[1]
+      const formula = document.createElement('p')
+      formula.className = 'static-note'
+      formula.textContent = stat[2]
+      const note = document.createElement('p')
+      note.className = 'static-note'
+      note.textContent = stat[3]
+      block.append(label, value, formula, note)
+      range.append(block)
+    }
+    const youIn = yours > 0 && partyXpEligible(yours, highest)
+    const lowIn = partyXpEligible(lowest, highest)
+    const bandOk = highest <= ceiling && lowest >= floor
+    const knownYou = yours > 0
+    const good = bandOk && lowIn && (!knownYou || youIn)
+    const result = document.createElement('div')
+    result.className = good ? 'level-result is-in' : 'level-result is-out'
+    const verdict = document.createElement('p')
+    verdict.className = 'level-verdict'
+    const detail = document.createElement('p')
+    detail.className = 'static-note'
+    if (good) {
+      verdict.textContent = 'Band works'
+      detail.textContent = 'Everyone from ' + floor + ' to ' + highest + ' is in' + (knownYou ? ' · you get a cut' : '')
+    } else if (!bandOk) {
+      verdict.textContent = 'Band broken'
+      detail.textContent = lowest < floor
+        ? ('Low ' + lowest + ' is under the floor for top ' + highest + ' (' + floor + '+)')
+        : ('Top ' + highest + ' is above what low ' + lowest + ' can pull (' + ceiling + ')')
+    } else if (knownYou && !youIn) {
+      verdict.textContent = 'You’re out'
+      detail.textContent = 'Need ' + floor + '+ for top ' + highest
+    } else {
+      verdict.textContent = 'Lowest is out'
+      detail.textContent = lowest + ' is under ' + floor + '+ for top ' + highest
+    }
+    result.append(verdict, detail)
+    out.append(range, result)
+  }
+
   function paint(root) {
     paintList(root)
     paintPeople(root)
+    paintLevels(root)
     const panel = root.querySelector('.static-detail')
     panel.replaceChildren()
     const group = groups.find((row) => row.id === prefs.selected)
@@ -811,6 +996,16 @@
       return
     }
     const form = root.querySelector('.static-create')
+    const lowInput = root.querySelector('.level-low')
+    const highInput = root.querySelector('.level-high')
+    lowInput.addEventListener('input', () => {
+      levelLowTouched = true
+      paintLevels(root)
+    })
+    highInput.addEventListener('input', () => {
+      levelHighTouched = true
+      paintLevels(root)
+    })
     form.addEventListener('submit', (event) => {
       event.preventDefault()
       const input = form.querySelector('input')
