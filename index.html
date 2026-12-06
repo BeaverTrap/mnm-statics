@@ -358,7 +358,7 @@
     }
     .static-cast {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(720px, 1fr));
       gap: 14px;
       align-items: start;
     }
@@ -370,13 +370,71 @@
       background: #141920;
     }
     .static-cast h2 { font-size: 20px; }
-    .doll-wrap { margin-top: 8px; }
+    .doll-wrap { margin-top: 8px; overflow-x: auto; }
     .doll {
+      position: relative;
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 4px;
+      gap: 0.5rem;
+      min-width: 640px;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-areas:
+        ". ear1 neck head face ear2 ."
+        "chest fig fig fig fig fig back"
+        "shirt fig fig fig fig fig shoulders"
+        "wrist1 fig fig fig fig fig wrist2"
+        "waist fig fig fig fig fig hands"
+        "finger1 belts belts belts belts belts finger2"
+        "legs weapons weapons weapons weapons weapons feet";
       font-family: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
     }
+    .doll .weapons { grid-area: weapons; display: grid; gap: 0.5rem; grid-template-columns: repeat(4, calc((100% - 2rem) / 5)); justify-content: center; }
+    .doll .belts { grid-area: belts; display: grid; gap: 0.5rem; grid-template-columns: repeat(3, calc((100% - 2rem) / 5)); justify-content: center; }
+    .doll .weapons .slot-tile, .doll .belts .slot-tile { grid-area: auto; }
+    .doll-core {
+      grid-column: 2 / 7;
+      grid-row: 2 / 6;
+      align-self: stretch;
+      overflow: auto;
+      padding: 10px 12px;
+      background: #1f2630;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .doll-core h3 {
+      margin: 0 0 6px;
+      font-family: "IM Fell English SC", Georgia, serif;
+      font-size: 18px;
+      font-weight: 400;
+    }
+    .doll-core dl {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 2px 12px;
+      margin: 0;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .doll-core dt { color: var(--muted); }
+    .doll-core dd { margin: 0; text-align: right; }
+    .doll-core-empty, .doll-weapon {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+    }
+    .doll-score {
+      margin: 8px 0 0;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 13px;
+    }
+    .pos-ear1 { grid-area: ear1; } .pos-neck { grid-area: neck; } .pos-head { grid-area: head; } .pos-face { grid-area: face; } .pos-ear2 { grid-area: ear2; }
+    .pos-chest { grid-area: chest; } .pos-shirt { grid-area: shirt; } .pos-wrist1 { grid-area: wrist1; } .pos-waist { grid-area: waist; }
+    .pos-finger1 { grid-area: finger1; } .pos-legs { grid-area: legs; }
+    .pos-back { grid-area: back; } .pos-shoulders { grid-area: shoulders; } .pos-wrist2 { grid-area: wrist2; } .pos-hands { grid-area: hands; }
+    .pos-finger2 { grid-area: finger2; } .pos-feet { grid-area: feet; }
     .slot-tile {
       display: grid;
       justify-items: center;
@@ -534,6 +592,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=162"></script>
+  <script src="statics.js?v=165"></script>
 </body>
 </html>

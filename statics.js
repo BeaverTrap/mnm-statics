@@ -52,9 +52,30 @@
     ['belt3', 'Belt'],
   ]
 
+  const gearStats = [
+    'AC', 'STR', 'STA', 'AGI', 'DEX', 'INT', 'WIS', 'CHA', 'HP', 'Mana',
+    'MR', 'FR', 'CR', 'DR', 'PR', 'COR', 'ER', 'HR',
+    'HPRegen', 'ManaRegen', 'Haste', 'SpellHaste',
+  ]
+  const gearStatLabel = {
+    HPRegen: 'HP regen',
+    ManaRegen: 'Mana regen',
+    SpellHaste: 'Spell haste',
+  }
+  const instrumentKey = {
+    Stringed: 'stringed',
+    Percussion: 'percussion',
+    Brass: 'brass',
+    Wind: 'wind',
+    Singing: 'singing',
+  }
+  const weaponSlots = new Set(['primary', 'secondary', 'range', 'ammo'])
+  const beltSlots = new Set(['belt1', 'belt2', 'belt3'])
+
   let groups = []
   let sheets = []
   let itemIndex = {}
+  let classWeights = {}
   let prefs = { selected: '', publish: {} }
   let status = ''
   let levelLowTouched = false
@@ -233,6 +254,114 @@
     return byId[String(id)] || null
   }
 
+  function statLabel(key) {
+    return gearStatLabel[key] || key
+  }
+
+  function signed(value) {
+    return value > 0 ? '+' + value : '−' + (-value)
+  }
+
+  function weaponRatio(item) {
+    const slots = item.s || []
+    if (slots.length === 1 && slots[0] === 'ammo') {
+      return 0
+    }
+    return item.d && item.y ? (item.d / item.y) * 100 : 0
+  }
+
+  function statValue(item, key) {
+    if (key === 'Ratio') {
+      return weaponRatio(item)
+    }
+    const instrument = instrumentKey[key]
+    if (instrument) {
+      return Number(item.m?.[instrument]) || 0
+    }
+    return Number(item.k?.[key]) || 0
+  }
+
+  function scoreItem(item, weights) {
+    if (!item) {
+      return 0
+    }
+    let total = 0
+    for (const [key, weight] of Object.entries(weights)) {
+      total += statValue(item, key) * Number(weight || 0)
+    }
+    return Math.round(total * 100) / 100
+  }
+
+  function wornTotals(wearing, byId, weights) {
+    const sums = {}
+    let total = 0
+    for (const [, id] of Object.entries(wearing || {})) {
+      const item = itemOf(byId, id)
+      if (!item) {
+        continue
+      }
+      total += scoreItem(item, weights)
+      for (const [key, value] of Object.entries(item.k || {})) {
+        const number = Number(value)
+        if (!number) {
+          continue
+        }
+        sums[key] = (sums[key] || 0) + number
+      }
+    }
+    const primary = itemOf(byId, wearing && wearing.primary)
+    return {
+      stats: gearStats.filter((key) => sums[key]).map((key) => [key, sums[key]]),
+      weapon: primary && primary.d ? { dmg: primary.d, delay: primary.y, twoHand: Boolean(primary.h) } : null,
+      score: Math.round(total * 100) / 100,
+    }
+  }
+
+  function statBox(wearing, byId, classCode) {
+    const box = document.createElement('div')
+    box.className = 'doll-core'
+    const heading = document.createElement('h3')
+    heading.textContent = 'Stats from gear'
+    const totals = wornTotals(wearing, byId, classWeights[classCode] || {})
+    box.append(heading)
+    if (totals.stats.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'doll-core-empty'
+      empty.textContent = 'Nothing worn yet.'
+      box.append(empty)
+    } else {
+      const list = document.createElement('dl')
+      for (const [key, value] of totals.stats) {
+        const term = document.createElement('dt')
+        term.textContent = statLabel(key)
+        const amount = document.createElement('dd')
+        amount.textContent = signed(value)
+        list.append(term, amount)
+      }
+      box.append(list)
+    }
+    if (totals.weapon) {
+      const weapon = document.createElement('p')
+      weapon.className = 'doll-weapon'
+      weapon.append(document.createTextNode('Weapon '))
+      const numbers = document.createElement('b')
+      numbers.textContent = totals.weapon.dmg + '/' + (totals.weapon.delay ?? '?')
+      weapon.append(numbers)
+      if (totals.weapon.twoHand) {
+        weapon.append(document.createTextNode(' (2H)'))
+      }
+      box.append(weapon)
+    }
+    const score = document.createElement('p')
+    score.className = 'doll-score'
+    score.append(document.createTextNode('Score '))
+    const value = document.createElement('b')
+    value.textContent = String(totals.score)
+    score.append(value)
+    box.append(score)
+    return box
+  }
+
   function itemLabel(byId, id) {
     const item = itemOf(byId, id)
     return item && item.n ? item.n : ('Item ' + id)
@@ -279,13 +408,27 @@
     return tile
   }
 
-  function paintDoll(wearing, byId) {
+  function paintDoll(wearing, byId, classCode) {
     const worn = wearing || {}
     const doll = document.createElement('div')
     doll.className = 'doll'
+    doll.append(statBox(worn, byId, classCode))
+    const weapons = document.createElement('div')
+    weapons.className = 'weapons'
+    const belts = document.createElement('div')
+    belts.className = 'belts'
     for (const [slot, label] of sheetSlots) {
-      doll.append(slotTile(slot, label, worn, byId))
+      const tile = slotTile(slot, label, worn, byId)
+      tile.classList.add('pos-' + slot)
+      if (weaponSlots.has(slot)) {
+        weapons.append(tile)
+      } else if (beltSlots.has(slot)) {
+        belts.append(tile)
+      } else {
+        doll.append(tile)
+      }
     }
+    doll.append(belts, weapons)
     const wrap = document.createElement('div')
     wrap.className = 'doll-wrap'
     wrap.append(doll)
@@ -423,6 +566,21 @@
       }
     } catch {
       /* Item names stay as ids when the catalog cannot be read. */
+    }
+    if (Object.keys(classWeights).length > 0) {
+      return
+    }
+    try {
+      const weights = await fetch('class-weights.json')
+      if (!weights.ok) {
+        return
+      }
+      const parsed = await weights.json()
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        classWeights = parsed
+      }
+    } catch {
+      /* Scores stay at zero when the class weights cannot be read. */
     }
   }
 
@@ -681,7 +839,7 @@
         time.textContent = 'Updated ' + when
         card.append(time)
       }
-      card.append(paintDoll(sheet.wearing, byId))
+      card.append(paintDoll(sheet.wearing, byId, sheet.class))
       const wants = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'want')
       const haves = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'have')
       if (wants.length > 0 || haves.length > 0) {
