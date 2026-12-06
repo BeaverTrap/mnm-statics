@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.56.0
+// @version      1.57.0
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
 // @match        http://127.0.0.1:8765/statics.html
+// @match        https://beavertrap.github.io/mnm-statics/
 // @match        https://beavertrap.github.io/mnm-statics/*
 // @run-at       document-start
 // @grant        GM_getValue
@@ -26,14 +27,7 @@
   const staticPage = (page.location.hostname === '127.0.0.1' && /\/statics\.html$/.test(page.location.pathname))
     || (page.location.hostname === 'beavertrap.github.io' && page.location.pathname.startsWith('/mnm-statics') && !/\.js$/i.test(page.location.pathname))
   if (staticPage) {
-    page.__mmStaticBridge = {
-      roster: staticRoster,
-      prefs: staticPrefs,
-      savePrefs: saveStaticPrefs,
-      secret: staticSecret,
-      view: staticView,
-      choose: saveStaticView,
-    }
+    armStaticPage()
     return
   }
 
@@ -3923,6 +3917,79 @@ function saveStaticPrefs(prefs) {
     selected: typeof prefs.selected === 'string' ? prefs.selected : '',
     publish: prefs.publish && typeof prefs.publish === 'object' ? prefs.publish : {},
   })
+}
+
+function writePageRoster(snap) {
+  const root = document.documentElement
+  if (!root) {
+    return false
+  }
+  const script = document.createElement('script')
+  const encoded = JSON.stringify(snap).replace(/</g, '\\u003c')
+  script.textContent = `window.__mmLocalRoster = ${encoded}; window.dispatchEvent(new Event('mm-roster'));`
+  root.appendChild(script)
+  script.remove()
+  return true
+}
+
+let staticSnap = ''
+
+function publishStaticSnapshot() {
+  const secrets = GM_getValue('static-secrets', {})
+  const snap = {
+    characters: GM_getValue('arcane-characters', []),
+    active: GM_getValue('arcane-active', '') || '',
+    view: staticView(),
+    prefs: staticPrefs(),
+    secrets: secrets && typeof secrets === 'object' ? secrets : {},
+  }
+  if (!Array.isArray(snap.characters)) {
+    snap.characters = []
+  }
+  const json = JSON.stringify(snap)
+  if (json === staticSnap) {
+    return
+  }
+  if (!writePageRoster(snap)) {
+    return
+  }
+  staticSnap = json
+}
+
+function onStaticCommand(event) {
+  let command = null
+  try {
+    command = JSON.parse(String(event.detail || ''))
+  } catch {
+    return
+  }
+  if (!command || typeof command !== 'object') {
+    return
+  }
+  if (command.type === 'prefs' && command.prefs && typeof command.prefs === 'object') {
+    saveStaticPrefs(command.prefs)
+  } else if (command.type === 'secret' && typeof command.id === 'string') {
+    staticSecret(command.id)
+  } else if (command.type === 'view' && typeof command.id === 'string') {
+    saveStaticView(command.id)
+  }
+  staticSnap = ''
+  publishStaticSnapshot()
+}
+
+function armStaticPage() {
+  document.addEventListener('mm-static-command', onStaticCommand)
+  const kick = () => {
+    staticSnap = ''
+    publishStaticSnapshot()
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', kick, { once: true })
+  } else {
+    kick()
+  }
+  setInterval(publishStaticSnapshot, 1000)
+  document.addEventListener('visibilitychange', kick)
 }
 
 function staticView() {

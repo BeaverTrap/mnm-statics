@@ -56,27 +56,53 @@
   let prefs = { selected: '', publish: {} }
   let status = ''
 
+  function localSnapshot() {
+    const data = window.__mmLocalRoster
+    if (data && typeof data === 'object' && Array.isArray(data.characters)) {
+      return data
+    }
+    return null
+  }
+
+  function askSkin(command) {
+    document.dispatchEvent(new CustomEvent('mm-static-command', { detail: JSON.stringify(command) }))
+  }
+
   function liveBridge() {
     return window.__mmStaticBridge || null
   }
 
   function readPrefs() {
+    const snap = localSnapshot()
+    const saved = snap && snap.prefs && typeof snap.prefs === 'object'
+      ? snap.prefs
+      : null
+    if (saved) {
+      return {
+        selected: typeof saved.selected === 'string' ? saved.selected : '',
+        publish: saved.publish && typeof saved.publish === 'object' ? saved.publish : {},
+      }
+    }
     const bridge = liveBridge()
-    if (bridge) {
-      const saved = bridge.prefs()
-      if (saved && typeof saved === 'object') {
-        return {
-          selected: typeof saved.selected === 'string' ? saved.selected : '',
-          publish: saved.publish && typeof saved.publish === 'object' ? saved.publish : {},
+    if (bridge && typeof bridge.prefs === 'function') {
+      try {
+        const fromBridge = bridge.prefs()
+        if (fromBridge && typeof fromBridge === 'object') {
+          return {
+            selected: typeof fromBridge.selected === 'string' ? fromBridge.selected : '',
+            publish: fromBridge.publish && typeof fromBridge.publish === 'object' ? fromBridge.publish : {},
+          }
         }
+      } catch {
+        /* The installed skin cannot answer from this page. */
       }
     }
     try {
-      const saved = JSON.parse(localStorage.getItem(prefsKey) || '')
-      if (saved && typeof saved === 'object') {
+      const stored = JSON.parse(localStorage.getItem(prefsKey) || '')
+      if (stored && typeof stored === 'object') {
         return {
-          selected: typeof saved.selected === 'string' ? saved.selected : '',
-          publish: saved.publish && typeof saved.publish === 'object' ? saved.publish : {},
+          selected: typeof stored.selected === 'string' ? stored.selected : '',
+          publish: stored.publish && typeof stored.publish === 'object' ? stored.publish : {},
         }
       }
     } catch {
@@ -87,18 +113,42 @@
 
   function writePrefs(next) {
     prefs = next
-    const bridge = liveBridge()
-    if (bridge) {
-      bridge.savePrefs(next)
+    if (localSnapshot()) {
+      askSkin({ type: 'prefs', prefs: next })
       return
+    }
+    const bridge = liveBridge()
+    if (bridge && typeof bridge.savePrefs === 'function') {
+      try {
+        bridge.savePrefs(next)
+        return
+      } catch {
+        /* fall through to this page's own list */
+      }
     }
     localStorage.setItem(prefsKey, JSON.stringify(next))
   }
 
   function secretFor(id) {
+    const snap = localSnapshot()
+    if (snap) {
+      const existing = snap.secrets && snap.secrets[id]
+      if (typeof existing === 'string' && existing.length >= 16) {
+        return existing
+      }
+      askSkin({ type: 'secret', id })
+      const created = window.__mmLocalRoster && window.__mmLocalRoster.secrets && window.__mmLocalRoster.secrets[id]
+      if (typeof created === 'string' && created.length >= 16) {
+        return created
+      }
+    }
     const bridge = liveBridge()
-    if (bridge) {
-      return bridge.secret(id)
+    if (bridge && typeof bridge.secret === 'function') {
+      try {
+        return bridge.secret(id)
+      } catch {
+        /* fall through */
+      }
     }
     let saved = {}
     try {
@@ -116,16 +166,24 @@
   }
 
   function localRoster() {
+    const snap = localSnapshot()
+    if (snap) {
+      return { characters: snap.characters, byId: itemIndex }
+    }
     const bridge = liveBridge()
-    if (!bridge) {
+    if (!bridge || typeof bridge.roster !== 'function') {
       return { characters: [], byId: itemIndex }
     }
-    const data = bridge.roster() || {}
-    const characters = Array.isArray(data.characters) ? data.characters : []
-    const byId = data.byId && typeof data.byId === 'object' && Object.keys(data.byId).length > 0
-      ? data.byId
-      : itemIndex
-    return { characters, byId }
+    try {
+      const data = bridge.roster() || {}
+      const characters = Array.isArray(data.characters) ? data.characters : []
+      const byId = data.byId && typeof data.byId === 'object' && Object.keys(data.byId).length > 0
+        ? data.byId
+        : itemIndex
+      return { characters, byId }
+    } catch {
+      return { characters: [], byId: itemIndex }
+    }
   }
 
   async function api(path, options) {
@@ -405,15 +463,24 @@
   }
 
   function viewId(characters) {
+    const snap = localSnapshot()
+    const fromSnap = snap && typeof snap.view === 'string' ? snap.view : ''
     const bridge = liveBridge()
-    const fromBridge = bridge && typeof bridge.view === 'function' ? bridge.view() : ''
+    let fromBridge = ''
+    if (!fromSnap && bridge && typeof bridge.view === 'function') {
+      try {
+        fromBridge = bridge.view()
+      } catch {
+        fromBridge = ''
+      }
+    }
     let saved = ''
     try {
       saved = localStorage.getItem('mm-static-view') || ''
     } catch {
       saved = ''
     }
-    const id = typeof fromBridge === 'string' && fromBridge ? fromBridge : saved
+    const id = fromSnap || (typeof fromBridge === 'string' ? fromBridge : '') || saved
     if (characters.some((row) => row.id === id)) {
       return id
     }
@@ -426,9 +493,17 @@
     } catch {
       /* private mode */
     }
+    if (localSnapshot()) {
+      askSkin({ type: 'view', id })
+      return
+    }
     const bridge = liveBridge()
     if (bridge && typeof bridge.choose === 'function') {
-      bridge.choose(id)
+      try {
+        bridge.choose(id)
+      } catch {
+        /* the page still remembers the pick locally */
+      }
     }
   }
 
@@ -446,9 +521,9 @@
     if (characters.length === 0) {
       const note = document.createElement('p')
       note.className = 'static-note'
-      note.textContent = liveBridge()
-        ? 'Open Arcane Ledger once in this browser. Your saved characters show up in this bar.'
-        : 'Install the wiki skin, then open Arcane Ledger once. Your characters show up here, and the one you pick is the sheet the wiki follows.'
+      note.textContent = localSnapshot()
+        ? 'Open Arcane Ledger in this browser. This page reads that save, including the characters already stored there.'
+        : 'Install the wiki skin, then open Arcane Ledger once. This page reads the save on this computer.'
       box.append(note)
       return
     }
@@ -702,6 +777,21 @@
         setStatus(taken ? 'That name is already a static.' : error.message)
         paint(root)
       })
+    })
+    window.addEventListener('mm-roster', () => {
+      const current = document.getElementById('statics')
+      if (!current) {
+        return
+      }
+      prefs = readPrefs()
+      paint(current)
+    })
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') {
+        return
+      }
+      askSkin({ type: 'refresh' })
+      refresh().catch((error) => setStatus(error.message))
     })
     refresh().catch((error) => setStatus(error.message))
     loadItems().then(() => {
