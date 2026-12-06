@@ -25,37 +25,31 @@
     WIZ: 'Wizard',
   }
 
-  const dollSlots = [
-    ['ear1', 'Ear 1'],
-    ['neck', 'Neck'],
+  const sheetSlots = [
+    ['ear1', 'Ear'],
     ['head', 'Head'],
     ['face', 'Face'],
-    ['ear2', 'Ear 2'],
+    ['ear2', 'Ear'],
+    ['neck', 'Neck'],
     ['chest', 'Chest'],
     ['back', 'Back'],
-    ['shirt', 'Shirt'],
     ['shoulders', 'Shoulders'],
-    ['wrist1', 'Wrist 1'],
-    ['wrist2', 'Wrist 2'],
-    ['waist', 'Waist'],
+    ['wrist1', 'Wrist'],
+    ['shirt', 'Shirt'],
+    ['wrist2', 'Wrist'],
     ['hands', 'Hands'],
-    ['finger1', 'Finger 1'],
-    ['finger2', 'Finger 2'],
+    ['finger1', 'Finger'],
+    ['waist', 'Waist'],
+    ['finger2', 'Finger'],
     ['legs', 'Legs'],
     ['feet', 'Feet'],
-  ]
-
-  const beltSlots = [
-    ['belt1', 'Belt 1'],
-    ['belt2', 'Belt 2'],
-    ['belt3', 'Belt 3'],
-  ]
-
-  const weaponSlots = [
     ['primary', 'Primary'],
     ['secondary', 'Secondary'],
     ['range', 'Range'],
     ['ammo', 'Ammo'],
+    ['belt1', 'Belt'],
+    ['belt2', 'Belt'],
+    ['belt3', 'Belt'],
   ]
 
   let groups = []
@@ -263,6 +257,14 @@
       tile.target = '_blank'
       tile.rel = 'noreferrer'
     }
+    const item = id ? itemOf(byId, id) : null
+    if (id) {
+      const bits = [itemLabel(byId, id)]
+      if (item && item.t) {
+        bits.push(item.t)
+      }
+      tile.title = bits.join(' · ')
+    }
     const lab = document.createElement('span')
     lab.className = 'slot-label'
     lab.textContent = label
@@ -270,7 +272,7 @@
     if (!id) {
       const empty = document.createElement('span')
       empty.className = 'slot-empty'
-      empty.textContent = 'Empty'
+      empty.textContent = '—'
       tile.append(empty)
       return tile
     }
@@ -278,13 +280,6 @@
     name.className = 'slot-item'
     name.textContent = itemLabel(byId, id)
     tile.append(name)
-    const item = itemOf(byId, id)
-    if (item && item.t) {
-      const stats = document.createElement('span')
-      stats.className = 'slot-stats'
-      stats.textContent = item.t
-      tile.append(stats)
-    }
     return tile
   }
 
@@ -292,26 +287,9 @@
     const worn = wearing || {}
     const doll = document.createElement('div')
     doll.className = 'doll'
-    const figure = document.createElement('div')
-    figure.className = 'doll-figure'
-    figure.setAttribute('aria-hidden', 'true')
-    doll.append(figure)
-    for (const [slot, label] of dollSlots) {
-      const tile = slotTile(slot, label, worn, byId)
-      tile.style.gridArea = slot
-      doll.append(tile)
+    for (const [slot, label] of sheetSlots) {
+      doll.append(slotTile(slot, label, worn, byId))
     }
-    const belts = document.createElement('div')
-    belts.className = 'belts'
-    for (const [slot, label] of beltSlots) {
-      belts.append(slotTile(slot, label, worn, byId))
-    }
-    const weapons = document.createElement('div')
-    weapons.className = 'weapons'
-    for (const [slot, label] of weaponSlots) {
-      weapons.append(slotTile(slot, label, worn, byId))
-    }
-    doll.append(belts, weapons)
     const wrap = document.createElement('div')
     wrap.className = 'doll-wrap'
     wrap.append(doll)
@@ -692,6 +670,8 @@
       panel.append(empty)
       return
     }
+    const cast = document.createElement('div')
+    cast.className = 'static-cast'
     for (const sheet of sheets) {
       const card = document.createElement('article')
       card.className = 'static-card'
@@ -743,8 +723,9 @@
         }
         card.append(marks)
       }
-      panel.append(card)
+      cast.append(card)
     }
+    panel.append(cast)
   }
 
   function paintCamps(panel, byId) {
