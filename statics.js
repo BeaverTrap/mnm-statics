@@ -229,18 +229,6 @@
     return headers
   }
 
-  function briefStats(stats) {
-    if (!stats || typeof stats !== 'object') {
-      return ''
-    }
-    return Object.entries(stats)
-      .map(([key, value]) => [key, Number(value)])
-      .filter(([, value]) => Number.isFinite(value) && value !== 0)
-      .slice(0, 3)
-      .map(([key, value]) => key + ' ' + (value > 0 ? '+' : '') + value)
-      .join(' ')
-  }
-
   function itemOf(byId, id) {
     return byId[String(id)] || null
   }
@@ -282,6 +270,12 @@
     name.className = 'slot-item'
     name.textContent = itemLabel(byId, id)
     tile.append(name)
+    if (item && item.t) {
+      const stats = document.createElement('span')
+      stats.className = 'slot-stats'
+      stats.textContent = item.t
+      tile.append(stats)
+    }
     return tile
   }
 
@@ -419,20 +413,14 @@
       return
     }
     try {
-      const response = await fetch('https://arcaneledger.tools/data/items.json')
+      const response = await fetch('item-names.json')
       if (!response.ok) {
         return
       }
       const json = await response.json()
-      const next = {}
-      for (const item of json.items || []) {
-        next[String(item.id)] = {
-          n: item.name,
-          t: briefStats(item.stats),
-          z: (item.drops || []).slice(0, 3).map((drop) => [drop.npc, drop.zone]),
-        }
+      if (json && typeof json === 'object' && !Array.isArray(json)) {
+        itemIndex = json
       }
-      itemIndex = next
     } catch {
       /* Item names stay as ids when the catalog cannot be read. */
     }
@@ -990,12 +978,28 @@
     paint(document.getElementById('statics'))
   }
 
+  function showTab(tab) {
+    const root = document.getElementById('statics')
+    const levels = tab === 'levels'
+    root.classList.toggle('is-levels', levels)
+    document.getElementById('tab-statics').setAttribute('aria-selected', levels ? 'false' : 'true')
+    document.getElementById('tab-levels').setAttribute('aria-selected', levels ? 'true' : 'false')
+    document.querySelector('.static-people').hidden = levels
+    document.getElementById('panel-statics').hidden = levels
+    document.getElementById('panel-levels').hidden = !levels
+  }
+
   function mount() {
     const root = document.getElementById('statics')
     if (!root) {
       return
     }
     const form = root.querySelector('.static-create')
+    for (const button of root.querySelectorAll('.page-tabs button')) {
+      button.addEventListener('click', () => {
+        showTab(button.dataset.tab === 'levels' ? 'levels' : 'statics')
+      })
+    }
     const lowInput = root.querySelector('.level-low')
     const highInput = root.querySelector('.level-high')
     lowInput.addEventListener('input', () => {

@@ -71,34 +71,74 @@
     .site-switch span { color: var(--line); padding: 0 1px; }
     .site-bar {
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px 8px;
+      align-items: stretch;
+      margin: 0 -18px;
+      border-top: 1px solid var(--line);
+      background: #11151b;
+      overflow-x: auto;
     }
     .site-bar-label {
+      display: flex;
+      align-items: center;
       margin: 0;
-      min-width: 58px;
-      color: var(--muted);
-      font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 10px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      padding: 0 16px;
+      background: #181e26;
+      border-right: 1px solid var(--line);
+      color: var(--text);
+      font-family: "IM Fell English SC", Georgia, serif;
+      font-size: 18px;
+      letter-spacing: 0.04em;
+      text-transform: none;
     }
     .site-bar a {
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      padding: 4px 9px;
-      color: var(--muted);
+      display: flex;
+      align-items: center;
+      padding: 11px 14px;
+      border: 0;
+      border-right: 1px solid var(--line);
+      border-radius: 0;
+      background: transparent;
+      color: var(--text);
       font-family: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
-      font-size: 13px;
+      font-size: 15px;
       font-weight: 700;
+      white-space: nowrap;
       text-decoration: none;
     }
-    .site-bar a:hover { border-color: var(--accent); color: var(--text); text-decoration: none; }
-    .site-arcane a[aria-current="page"] {
-      border-color: var(--accent);
+    .site-bar a:hover { background: #1f2630; color: var(--text); text-decoration: none; }
+    .site-bar a[aria-current="page"] {
       color: var(--accent);
+      box-shadow: inset 0 -3px 0 var(--accent);
     }
+    .page-tabs {
+      display: flex;
+      margin: 0 -18px -12px;
+      border-top: 1px solid var(--line);
+      background: #181e26;
+    }
+    .page-tabs button {
+      border: 0;
+      border-right: 1px solid var(--line);
+      border-radius: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 12px 22px;
+      font-family: "IM Fell English SC", Georgia, serif;
+      font-size: 22px;
+      letter-spacing: 0.03em;
+    }
+    .page-tabs button:hover { color: var(--text); }
+    .page-tabs button[aria-selected="true"] {
+      color: var(--text);
+      background: var(--bg);
+      box-shadow: inset 0 -3px 0 var(--accent);
+    }
+    .page-tabs button[data-tab="levels"][aria-selected="true"] {
+      color: #a3e635;
+      box-shadow: inset 0 -3px 0 #a3e635;
+    }
+    #statics.is-levels { grid-template-columns: minmax(0, 1fr); }
+    #statics.is-levels .static-side { display: none; }
     .static-levels {
       margin: 0 0 18px;
       padding: 12px;
@@ -348,9 +388,14 @@
     .slot-item {
       font-size: 12px;
       font-weight: 700;
-      line-height: 1.15;
-      max-height: 2.3em;
-      overflow: hidden;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
+    }
+    .slot-stats {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 10px;
+      line-height: 1.2;
+      color: var(--muted);
     }
     .slot-empty { font-size: 11px; }
     .static-gear p, .static-camps p {
@@ -416,6 +461,10 @@
         <a href="https://arcaneledger.tools/items">Items</a>
         <a href="./" aria-current="page">Statics</a>
       </nav>
+      <nav class="page-tabs" role="tablist" aria-label="This page">
+        <button type="button" role="tab" id="tab-statics" data-tab="statics" aria-selected="true" aria-controls="panel-statics">Statics</button>
+        <button type="button" role="tab" id="tab-levels" data-tab="levels" aria-selected="false" aria-controls="panel-levels">Levels</button>
+      </nav>
     </header>
     <aside class="static-side">
       <a class="static-install" href="https://cdn.jsdelivr.net/gh/BeaverTrap/mnm-statics@main/mnm-wiki-reader.user.js">Install wiki skin</a>
@@ -428,7 +477,7 @@
     </aside>
     <main class="static-main">
       <div class="static-people"></div>
-      <section class="static-levels" aria-label="Party XP">
+      <section class="static-levels" id="panel-levels" aria-label="Party XP" hidden>
         <p class="static-kicker">Levels</p>
         <p class="level-you static-note"></p>
         <div class="level-inputs">
@@ -461,10 +510,10 @@
           <p>Opting into higher PvP, or standing in a free-for-all area, is what lets levels outside that window fight.</p>
         </div>
       </section>
-      <div class="static-detail"></div>
+      <div class="static-detail" id="panel-statics"></div>
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=161"></script>
+  <script src="statics.js?v=162"></script>
 </body>
 </html>
