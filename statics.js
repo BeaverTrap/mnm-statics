@@ -165,13 +165,73 @@
     return item && item.n ? item.n : ('Item ' + id)
   }
 
+  const shareSlots = [
+    'primary', 'secondary', 'range', 'head', 'face', 'ear1', 'ear2', 'neck', 'shoulders', 'back',
+    'chest', 'shirt', 'wrist1', 'wrist2', 'hands', 'finger1', 'finger2', 'waist', 'legs', 'feet',
+    'belt1', 'belt2', 'belt3', 'ammo',
+  ]
+
   function itemLink(id, label) {
     const link = document.createElement('a')
-    link.href = 'https://arcaneledger.tools/items/' + encodeURIComponent(String(id))
+    link.href = 'https://arcaneledger.tools/item/' + encodeURIComponent(String(id))
     link.target = '_blank'
     link.rel = 'noreferrer'
     link.textContent = label
     return link
+  }
+
+  function shareUrl(character) {
+    const marks = character.marks || {}
+    const ids = (mark) => Object.keys(marks)
+      .filter((id) => marks[id] === mark)
+      .map(Number)
+      .filter((id) => Number.isSafeInteger(id) && id > 0)
+      .sort((left, right) => left - right)
+    const wearing = character.wearing || {}
+    const gear = shareSlots.map((slot) => {
+      const id = Number(wearing[slot])
+      return Number.isSafeInteger(id) && id > 0 ? id.toString(36) : ''
+    })
+    while (gear.length > 0 && !gear[gear.length - 1]) {
+      gear.pop()
+    }
+    const name = encodeURIComponent(String(character.name || 'Character')).replace(/-/g, '%2D').replace(/%20/g, '-')
+    const payload = [
+      '2',
+      character.class || '',
+      Number(character.level) || 1,
+      '',
+      gear.join('.'),
+      ids('have').map((id) => id.toString(36)).join('.'),
+      ids('want').map((id) => id.toString(36)).join('.'),
+      '',
+      name,
+    ].join('~')
+    return 'https://arcaneledger.tools/share#' + payload
+  }
+
+  function sheetActions(character) {
+    const row = document.createElement('div')
+    row.className = 'static-actions'
+    const open = document.createElement('a')
+    open.href = shareUrl(character)
+    open.target = '_blank'
+    open.rel = 'noreferrer'
+    open.textContent = 'Open in Arcane'
+    const copy = document.createElement('button')
+    copy.type = 'button'
+    copy.className = 'static-copy'
+    copy.textContent = 'Copy sheet link'
+    copy.addEventListener('click', () => {
+      const href = open.href
+      navigator.clipboard.writeText(href).then(() => {
+        setStatus('Sheet link copied.')
+      }).catch(() => {
+        setStatus(href)
+      })
+    })
+    row.append(open, copy)
+    return row
   }
 
   function whenLabel(value) {
@@ -363,6 +423,8 @@
     const mine = new Set(publishingIds(group.id))
     for (const character of characters) {
       const on = mine.has(character.id)
+      const row = document.createElement('div')
+      row.className = 'static-own'
       const button = document.createElement('button')
       button.type = 'button'
       button.className = on ? 'static-on' : ''
@@ -372,7 +434,13 @@
       button.addEventListener('click', () => {
         togglePublish(group.id, character).catch((error) => setStatus(error.message))
       })
-      block.append(button)
+      const sheet = document.createElement('a')
+      sheet.href = shareUrl(character)
+      sheet.target = '_blank'
+      sheet.rel = 'noreferrer'
+      sheet.textContent = 'Open sheet'
+      row.append(button, sheet)
+      block.append(row)
     }
     const note = document.createElement('p')
     note.className = 'static-note'
@@ -394,8 +462,13 @@
       card.className = 'static-card'
       const title = document.createElement('h2')
       const named = className[sheet.class] || sheet.class
-      title.textContent = sheet.name + ' · ' + named + ' ' + sheet.level
-      card.append(title)
+      const nameLink = document.createElement('a')
+      nameLink.href = shareUrl(sheet)
+      nameLink.target = '_blank'
+      nameLink.rel = 'noreferrer'
+      nameLink.textContent = sheet.name
+      title.append(nameLink, document.createTextNode(' · ' + named + ' ' + sheet.level))
+      card.append(title, sheetActions(sheet))
       const when = whenLabel(sheet.updated_at)
       if (when) {
         const time = document.createElement('p')

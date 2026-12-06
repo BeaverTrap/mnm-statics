@@ -99,7 +99,35 @@
     .static-publish, .static-card, .static-camps {
       margin-top: 18px;
     }
-    .static-publish button { margin: 0 8px 8px 0; }
+    .static-side-links {
+      margin: -8px 0 16px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+    }
+    .static-own {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .static-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      margin: 0 0 8px;
+    }
+    .static-copy {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+      font-weight: 400;
+    }
+    .static-copy:hover { color: var(--text); border-color: transparent; }
+    .static-publish button { margin: 0; }
     .static-publish button.static-on {
       border-color: var(--accent);
       color: var(--accent);
@@ -147,6 +175,7 @@
   <div id="statics">
     <aside class="static-side">
       <p class="static-brand">Statics</p>
+      <p class="static-side-links"><a href="https://arcaneledger.tools/" target="_blank" rel="noreferrer">Your characters</a></p>
       <form class="static-create">
         <input name="name" aria-label="New static" placeholder="New static" maxlength="48" required>
         <button type="submit">Create</button>
