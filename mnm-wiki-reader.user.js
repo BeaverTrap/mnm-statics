@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.58.0
+// @version      1.59.0
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -17,6 +17,7 @@
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
 // @connect      grgqazqlibuipeijidxv.supabase.co
+// @connect      arcaneledger.tools
 // ==/UserScript==
 
 (function () {
@@ -3850,6 +3851,7 @@
     return result
   }
 
+  startArcaneCatalogSync()
   page.setInterval(() => {
     if (!readerOn()) {
       return
@@ -4164,16 +4166,174 @@ function pushStaticSheets() {
   }
 }
 
+function gmHeader(response, name) {
+  const raw = response && response.responseHeaders
+  if (!raw) {
+    return ''
+  }
+  const match = String(raw).match(new RegExp('^' + name + ':\\s*(.+)$', 'im'))
+  return match ? match[1].trim() : ''
+}
+
+function gmGet(url, headers) {
+  return new Promise((resolve) => {
+    GM_xmlhttpRequest({
+      method: 'GET',
+      url,
+      headers,
+      timeout: 60000,
+      onload(response) {
+        resolve(response)
+      },
+      onerror() {
+        resolve(null)
+      },
+      ontimeout() {
+        resolve(null)
+      },
+    })
+  })
+}
+
+function arcaneNpcKey(name) {
+  return String(name || '').normalize('NFKC').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+async function pullArcaneJson(url, stampKey) {
+  const headers = { 'Cache-Control': 'no-cache' }
+  const stored = GM_getValue(stampKey, '')
+  if (stored) {
+    headers['If-None-Match'] = stored
+  }
+  const response = await gmGet(url, headers)
+  if (!response || response.status === 304) {
+    return null
+  }
+  if (response.status !== 200 || !response.responseText) {
+    return null
+  }
+  const etag = gmHeader(response, 'etag')
+  if (etag && etag === stored) {
+    return null
+  }
+  let json
+  try {
+    json = JSON.parse(response.responseText)
+  } catch {
+    return null
+  }
+  return { json, etag }
+}
+
+async function syncArcaneCatalog() {
+  if (syncArcaneCatalog.busy) {
+    return
+  }
+  syncArcaneCatalog.busy = true
+  try {
+    let changed = false
+    const weights = await pullArcaneJson('https://arcaneledger.tools/data/classes.json', 'arcane-weights-etag')
+    if (weights) {
+      const next = {}
+      for (const [code, row] of Object.entries(weights.json)) {
+        if (row && row.weights && typeof row.weights === 'object') {
+          next[code] = row.weights
+        }
+      }
+      GM_setValue('arcane-class-weights', next)
+      if (weights.etag) {
+        GM_setValue('arcane-weights-etag', weights.etag)
+      }
+      changed = true
+    }
+    const items = await pullArcaneJson('https://arcaneledger.tools/data/items.json', 'arcane-items-etag')
+    if (items) {
+      const byId = {}
+      const byName = {}
+      const byNpc = {}
+      for (const item of items.json.items || []) {
+        const id = String(item.id)
+        const row = {
+          i: item.id,
+          n: item.name,
+          s: item.slots || [],
+          t: item.stats || {},
+          c: Array.isArray(item.classes) && item.classes.length >= 18 ? '*' : item.classes || [],
+          z: (item.drops || []).slice(0, 3).map((drop) => [drop.npc, drop.zone]),
+        }
+        if (Number.isFinite(item.level)) {
+          row.l = item.level
+        }
+        if (item.dmg && item.delay) {
+          row.d = item.dmg
+          row.y = item.delay
+        }
+        if (item.twoHand) {
+          row.h = true
+        }
+        if (item.weapon) {
+          row.w = item.weapon
+        }
+        if (Array.isArray(item.flags) && (item.flags.includes('Lore') || item.flags.includes('Unique'))) {
+          row.u = true
+        }
+        if (item.instruments) {
+          row.m = item.instruments
+        }
+        byId[id] = row
+        const key = arcaneNpcKey(item.name)
+        if (key && !byName[key]) {
+          byName[key] = item.id
+        }
+        for (const drop of item.drops || []) {
+          const npc = arcaneNpcKey(drop.npc)
+          if (!npc) {
+            continue
+          }
+          const list = byNpc[npc] || (byNpc[npc] = [])
+          if (!list.includes(item.id)) {
+            list.push(item.id)
+          }
+        }
+      }
+      GM_setValue('arcane-byId', byId)
+      GM_setValue('arcane-byName', byName)
+      GM_setValue('arcane-byNpc', byNpc)
+      GM_setValue('arcane-items-at', String(items.json.generated || ''))
+      if (items.etag) {
+        GM_setValue('arcane-items-etag', items.etag)
+      }
+      changed = true
+    }
+    if (changed) {
+      GM_setValue('arcane-rev', Number(GM_getValue('arcane-rev', 0)) + 1)
+    }
+  } catch {
+    /* A failed catalog check leaves the last good copy in place. */
+  } finally {
+    syncArcaneCatalog.busy = false
+  }
+}
+
+let arcaneCatalogStarted = false
+
+function startArcaneCatalogSync() {
+  if (arcaneCatalogStarted) {
+    return
+  }
+  arcaneCatalogStarted = true
+  syncArcaneCatalog()
+  setInterval(syncArcaneCatalog, 60000)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncArcaneCatalog()
+    }
+  })
+}
+
 function watchLedger() {
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
   let lastRaw = ''
-  let itemsAt = ''
-  try {
-    itemsAt = GM_getValue('arcane-items-at', '')
-  } catch {
-    itemsAt = ''
-  }
-
   function bump() {
     GM_setValue('arcane-rev', Number(GM_getValue('arcane-rev', 0)) + 1)
   }
@@ -4271,109 +4431,9 @@ function watchLedger() {
     pushStaticSheets()
   }
 
-  function npcKey(name) {
-    return String(name || '').normalize('NFKC').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase()
-  }
-
-  async function publishClassWeights() {
-    if (GM_getValue('arcane-class-weights', null)) {
-      return false
-    }
-    const response = await page.fetch('https://arcaneledger.tools/data/classes.json', { cache: 'force-cache' })
-    if (!response.ok) {
-      return false
-    }
-    const classes = await response.json()
-    const weights = {}
-    for (const [code, row] of Object.entries(classes)) {
-      if (row && row.weights && typeof row.weights === 'object') {
-        weights[code] = row.weights
-      }
-    }
-    GM_setValue('arcane-class-weights', weights)
-    return true
-  }
-
-  async function publishItems() {
-    try {
-      const storedWeights = await publishClassWeights()
-      const response = await page.fetch('https://arcaneledger.tools/data/items.json', { cache: 'no-cache' })
-      if (!response.ok) {
-        if (storedWeights) {
-          bump()
-        }
-        return
-      }
-      const json = await response.json()
-      const generated = String(json.generated || '')
-      if (generated && generated === itemsAt && GM_getValue('arcane-byName', null) && GM_getValue('arcane-byNpc', null)) {
-        if (storedWeights) {
-          bump()
-        }
-        return
-      }
-      const byId = {}
-      const byName = {}
-      const byNpc = {}
-      for (const item of json.items || []) {
-        const id = String(item.id)
-        const row = {
-          i: item.id,
-          n: item.name,
-          s: item.slots || [],
-          t: item.stats || {},
-          c: Array.isArray(item.classes) && item.classes.length >= 18 ? '*' : item.classes || [],
-          z: (item.drops || []).slice(0, 3).map((drop) => [drop.npc, drop.zone]),
-        }
-        if (Number.isFinite(item.level)) {
-          row.l = item.level
-        }
-        if (item.dmg && item.delay) {
-          row.d = item.dmg
-          row.y = item.delay
-        }
-        if (item.twoHand) {
-          row.h = true
-        }
-        if (item.weapon) {
-          row.w = item.weapon
-        }
-        if (Array.isArray(item.flags) && (item.flags.includes('Lore') || item.flags.includes('Unique'))) {
-          row.u = true
-        }
-        if (item.instruments) {
-          row.m = item.instruments
-        }
-        byId[id] = row
-        const key = npcKey(item.name)
-        if (key && !byName[key]) {
-          byName[key] = item.id
-        }
-        for (const drop of item.drops || []) {
-          const npc = npcKey(drop.npc)
-          if (!npc) {
-            continue
-          }
-          const list = byNpc[npc] || (byNpc[npc] = [])
-          if (!list.includes(item.id)) {
-            list.push(item.id)
-          }
-        }
-      }
-      GM_setValue('arcane-byId', byId)
-      GM_setValue('arcane-byName', byName)
-      GM_setValue('arcane-byNpc', byNpc)
-      GM_setValue('arcane-items-at', generated)
-      itemsAt = generated
-      bump()
-    } catch {
-      /* The ledger page still works if the item file is unavailable. */
-    }
-  }
-
   applyQueue()
   publishCharacters()
-  publishItems()
+  startArcaneCatalogSync()
   page.setInterval(() => {
     applyQueue()
     publishCharacters()
