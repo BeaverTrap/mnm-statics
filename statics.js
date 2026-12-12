@@ -998,8 +998,8 @@
       : (lowest + ' x 1.5 = ' + ceilingShown + (ceilingShown === String(ceiling) ? '' : ', so ' + ceiling))
     return [
       lead,
-      'To group with level ' + highest + ', the lowest must be ' + floor + ' or higher. ' + floorMath + '.',
-      'Level ' + lowest + ' can group up to level ' + ceiling + '. ' + ceilingMath + '.',
+      'With a ' + highest + ': need ' + floor + '+ (' + floorMath + ')',
+      'With a ' + lowest + ': up to ' + ceiling + ' (' + ceilingMath + ')',
     ].join('\n')
   }
 
@@ -1102,18 +1102,15 @@
       detail.textContent = lowest + ' is under ' + floor + '+ for top ' + highest
     }
     result.append(verdict, detail)
-    const who = lowest === highest ? ('Level ' + lowest) : ('Levels ' + lowest + ' to ' + highest)
-    let lead = who + ' cannot share party XP.'
+    let lead = 'No. ' + lowest + ' is too low for ' + highest
     if (good) {
-      lead = who + ' can share party XP.'
-    } else if (!bandOk && lowest < floor) {
-      lead = who + ' cannot share party XP. ' + lowest + ' is below ' + floor + '.'
-    } else if (!bandOk) {
-      lead = who + ' cannot share party XP. ' + highest + ' is above ' + ceiling + '.'
-    } else if (knownYou && !youIn) {
-      lead = who + ' can share party XP, but you need ' + floor + ' or higher.'
-    } else {
-      lead = who + ' cannot share party XP. ' + lowest + ' is below ' + floor + '.'
+      lead = lowest === highest
+        ? ('Yes. Level ' + lowest + ' can share XP')
+        : ('Yes. ' + lowest + ' and ' + highest + ' can share XP')
+    } else if (!bandOk && lowest >= floor) {
+      lead = 'No. ' + highest + ' is too high for ' + lowest
+    } else if (bandOk && knownYou && !youIn) {
+      lead = 'Yes for ' + lowest + '-' + highest + '. You need ' + floor + '+'
     }
     const line = partyChatLine(lowest, highest, floor, ceiling, lead)
     const copyRow = document.createElement('div')
@@ -1124,9 +1121,13 @@
     const copied = document.createElement('p')
     copied.className = 'static-note'
     copied.setAttribute('role', 'status')
-    const preview = document.createElement('p')
+    const preview = document.createElement('div')
     preview.className = 'static-note level-chat'
-    preview.textContent = line
+    for (const row of line.split('\n')) {
+      const item = document.createElement('p')
+      item.textContent = row
+      preview.append(item)
+    }
     copy.addEventListener('click', () => {
       navigator.clipboard.writeText(line).then(() => {
         copied.textContent = 'Copied'

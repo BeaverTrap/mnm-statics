@@ -216,7 +216,8 @@
       margin: 0 0 10px;
     }
     .level-copy .static-note { margin: 0; }
-    .level-chat { flex: 1 1 100%; white-space: pre-line; }
+    .level-chat { flex: 1 1 100%; display: flex; flex-direction: column; gap: 2px; }
+    .level-chat p { margin: 0; }
     .level-verdict { margin: 0; font-weight: 700; }
     .level-rules { color: var(--muted); font-size: 14px; }
     .level-rules p { margin: 0 0 6px; }
@@ -601,6 +602,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=167"></script>
+  <script src="statics.js?v=168"></script>
 </body>
 </html>
