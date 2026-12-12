@@ -66,39 +66,28 @@
       color: #e7e0d2;
     }
     .site-switch span { color: #5c6774; padding: 0 1px; }
-    .site-wiki,
-    .site-arcane,
     .page-tabs {
       display: flex;
-      justify-content: center;
-      align-items: center;
-      gap: 2px;
+      justify-content: flex-start;
+      align-items: stretch;
+      gap: 0;
       width: 100%;
+      min-height: 56px;
       margin: 0;
-      padding: 0 12px;
+      padding: 0 8px 0 16px;
       overflow-x: auto;
-    }
-    .site-wiki {
-      background: #11151b;
-      border-top: 1px solid #2d3644;
-      border-bottom: 1px solid #2d3644;
-    }
-    .site-arcane {
       background: #0d1218;
-      border-bottom: 1px solid #2d3644;
     }
-    .site-wiki a,
-    .site-arcane a:not(.mm-brand),
     .page-tabs button {
       flex: 0 0 auto;
       margin: 0;
-      padding: 8px 14px;
+      padding: 16px 18px;
       border: 0;
       border-radius: 0;
       background: transparent;
       color: #98a1ad;
       font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 11px;
+      font-size: 14px;
       font-weight: 400;
       letter-spacing: 0.04em;
       text-transform: uppercase;
@@ -106,22 +95,22 @@
       white-space: nowrap;
       cursor: pointer;
     }
-    .site-wiki a:hover,
     .page-tabs button:hover {
       color: #e7e0d2;
       background: rgba(134, 182, 255, 0.08);
       text-decoration: none;
     }
-    .site-arcane a:not(.mm-brand):hover {
-      color: #86b6ff;
-      background: rgba(134, 182, 255, 0.08);
-      text-decoration: none;
-    }
-    .site-arcane a[aria-current="page"],
     .page-tabs button[aria-selected="true"] {
-      color: #86b6ff;
+      color: #e7e0d2;
       background: transparent;
-      box-shadow: inset 0 -2px 0 #86b6ff;
+      box-shadow: inset 0 -3px 0 #86b6ff;
+    }
+    .page-tabs .mm-brand,
+    .page-tabs .site-switch {
+      align-self: center;
+    }
+    .page-tabs .site-switch {
+      margin-left: auto;
     }
     .mm-brand {
       display: inline-flex;
@@ -519,7 +508,13 @@
 <body>
   <div id="statics">
     <header class="site-banner">
-      <div class="site-banner-top">
+      <nav class="page-tabs" role="tablist" aria-label="Statics">
+        <a class="mm-brand" href="./" aria-label="Statics">
+          <svg viewBox="-32 -32 64 64" aria-hidden="true" focusable="false"><circle class="ring" r="29"></circle><circle class="ticks" r="29"></circle><circle class="dashed" r="19"></circle><path class="star" d="M0-13L3-3L13 0L3 3L0 13L-3 3L-13 0L-3-3Z"></path></svg>
+          <span>Statics</span>
+        </a>
+        <button type="button" role="tab" id="tab-statics" data-tab="statics" aria-selected="true" aria-controls="panel-statics">Statics</button>
+        <button type="button" role="tab" id="tab-levels" data-tab="levels" aria-selected="false" aria-controls="panel-levels">Levels</button>
         <div class="site-switch" role="group" aria-label="Sites">
           <a href="https://monstersandmemories.wiki/">wiki</a>
           <span aria-hidden="true">/</span>
@@ -527,31 +522,6 @@
           <span aria-hidden="true">/</span>
           <a href="./" aria-current="page">statics</a>
         </div>
-      </div>
-      <nav class="site-wiki" aria-label="Wiki">
-        <a href="https://monstersandmemories.wiki/classes">Characters</a>
-        <a href="https://monstersandmemories.wiki/zones">World</a>
-        <a href="https://monstersandmemories.wiki/items">Items</a>
-        <a href="https://monstersandmemories.wiki/tradeskills">Crafting</a>
-        <a href="https://monstersandmemories.wiki/leveling">Adventuring</a>
-        <a href="https://monstersandmemories.wiki/guilds">Community</a>
-        <a href="https://monstersandmemories.wiki/character-planner">Player Tools</a>
-      </nav>
-      <nav class="site-arcane" aria-label="Arcane Ledger">
-        <a class="mm-brand" href="https://arcaneledger.tools/" aria-label="Arcane Ledger">
-          <svg viewBox="-32 -32 64 64" aria-hidden="true" focusable="false"><circle class="ring" r="29"></circle><circle class="ticks" r="29"></circle><circle class="dashed" r="19"></circle><path class="star" d="M0-13L3-3L13 0L3 3L0 13L-3 3L-13 0L-3-3Z"></path></svg>
-          <span>Arcane Ledger</span>
-        </a>
-        <a href="https://arcaneledger.tools/">Characters</a>
-        <a href="https://arcaneledger.tools/upgrades">Upgrades</a>
-        <a href="https://arcaneledger.tools/best-in-slot">Best in Slot</a>
-        <a href="https://arcaneledger.tools/camps">Camps</a>
-        <a href="https://arcaneledger.tools/items">Items</a>
-        <a href="./" aria-current="page">Statics</a>
-      </nav>
-      <nav class="page-tabs" role="tablist" aria-label="This page">
-        <button type="button" role="tab" id="tab-statics" data-tab="statics" aria-selected="true" aria-controls="panel-statics">Statics</button>
-        <button type="button" role="tab" id="tab-levels" data-tab="levels" aria-selected="false" aria-controls="panel-levels">Levels</button>
       </nav>
     </header>
     <aside class="static-side">
@@ -602,6 +572,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=169"></script>
+  <script src="statics.js?v=170"></script>
 </body>
 </html>

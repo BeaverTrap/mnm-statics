@@ -1220,6 +1220,17 @@
     paint(document.getElementById('statics'))
   }
 
+  function savedTab() {
+    if (location.hash === '#levels') {
+      return 'levels'
+    }
+    try {
+      return localStorage.getItem('mm-statics-tab') === 'levels' ? 'levels' : 'statics'
+    } catch {
+      return 'statics'
+    }
+  }
+
   function showTab(tab) {
     const root = document.getElementById('statics')
     const levels = tab === 'levels'
@@ -1229,6 +1240,15 @@
     document.querySelector('.static-people').hidden = levels
     document.getElementById('panel-statics').hidden = levels
     document.getElementById('panel-levels').hidden = !levels
+    try {
+      localStorage.setItem('mm-statics-tab', levels ? 'levels' : 'statics')
+    } catch {
+      /* The tab still changes for this visit. */
+    }
+    const next = levels ? '#levels' : '#statics'
+    if (location.hash !== next) {
+      history.replaceState(null, '', next)
+    }
   }
 
   function mount() {
@@ -1242,6 +1262,7 @@
         showTab(button.dataset.tab === 'levels' ? 'levels' : 'statics')
       })
     }
+    showTab(savedTab())
     const lowInput = root.querySelector('.level-low')
     const highInput = root.querySelector('.level-high')
     const remembered = savedPartyLevels()
