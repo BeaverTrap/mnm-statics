@@ -80,6 +80,34 @@
   let status = ''
   let levelLowTouched = false
   let levelHighTouched = false
+  const levelKey = 'mm-party-levels'
+
+  function savedPartyLevels() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(levelKey) || '')
+      const low = Math.trunc(Number(saved && saved.low))
+      const high = Math.trunc(Number(saved && saved.high))
+      if (low >= 1 && low <= 60 && high >= 1 && high <= 60) {
+        return { low: String(low), high: String(high) }
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+
+  function rememberPartyLevels(low, high) {
+    const lowN = Math.trunc(Number(low))
+    const highN = Math.trunc(Number(high))
+    if (!(lowN >= 1 && lowN <= 60) || !(highN >= 1 && highN <= 60)) {
+      return
+    }
+    try {
+      localStorage.setItem(levelKey, JSON.stringify({ low: String(lowN), high: String(highN) }))
+    } catch {
+      return
+    }
+  }
 
   function localSnapshot() {
     const raw = document.documentElement.dataset.mmRoster
@@ -1216,12 +1244,21 @@
     }
     const lowInput = root.querySelector('.level-low')
     const highInput = root.querySelector('.level-high')
+    const remembered = savedPartyLevels()
+    if (remembered) {
+      lowInput.value = remembered.low
+      highInput.value = remembered.high
+      levelLowTouched = true
+      levelHighTouched = true
+    }
     lowInput.addEventListener('input', () => {
       levelLowTouched = true
+      rememberPartyLevels(lowInput.value, highInput.value)
       paintLevels(root)
     })
     highInput.addEventListener('input', () => {
       levelHighTouched = true
+      rememberPartyLevels(lowInput.value, highInput.value)
       paintLevels(root)
     })
     form.addEventListener('submit', (event) => {
