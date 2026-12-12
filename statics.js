@@ -981,6 +981,24 @@
     return { low: '', high: '', yours }
   }
 
+  function mathText(value) {
+    return Number.isInteger(value) ? String(value) : value.toFixed(2)
+  }
+
+  function partyChatLine(lowest, highest, floor, ceiling, verdict) {
+    const floorRaw = highest <= 15 ? floor : (highest * 2) / 3
+    const floorShown = mathText(floorRaw)
+    const floorBit = highest <= 15
+      ? (highest + ' - 5 = ' + floor)
+      : (highest + ' x 2/3 = ' + floorShown + (floorShown === String(floor) ? '' : ', need ' + floor))
+    const ceilingRaw = lowest <= 10 ? ceiling : (lowest * 3) / 2
+    const ceilingShown = mathText(ceilingRaw)
+    const ceilingBit = lowest <= 10
+      ? (lowest + ' + 5 = ' + ceiling)
+      : (lowest + ' x 1.5 = ' + ceilingShown + (ceilingShown === String(ceiling) ? '' : ', up to ' + ceiling))
+    return 'Party XP low ' + lowest + ' high ' + highest + ': need ' + floor + '+ (' + floorBit + '). Low ' + lowest + ' can take up to ' + ceiling + ' (' + ceilingBit + '). ' + verdict + '.'
+  }
+
   function paintLevels(root) {
     const box = root.querySelector('.static-levels')
     if (!box) {
@@ -1080,7 +1098,28 @@
       detail.textContent = lowest + ' is under ' + floor + '+ for top ' + highest
     }
     result.append(verdict, detail)
-    out.append(range, result)
+    const chatVerdict = verdict.textContent.replace('’', "'")
+    const line = partyChatLine(lowest, highest, floor, ceiling, chatVerdict)
+    const copyRow = document.createElement('div')
+    copyRow.className = 'level-copy'
+    const copy = document.createElement('button')
+    copy.type = 'button'
+    copy.textContent = 'Copy for chat'
+    const copied = document.createElement('p')
+    copied.className = 'static-note'
+    copied.setAttribute('role', 'status')
+    const preview = document.createElement('p')
+    preview.className = 'static-note level-chat'
+    preview.textContent = line
+    copy.addEventListener('click', () => {
+      navigator.clipboard.writeText(line).then(() => {
+        copied.textContent = 'Copied'
+      }).catch(() => {
+        copied.textContent = 'Copy failed'
+      })
+    })
+    copyRow.append(copy, copied, preview)
+    out.append(range, result, copyRow)
   }
 
   function paint(root) {

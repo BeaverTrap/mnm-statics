@@ -208,6 +208,15 @@
     }
     .level-result.is-in { border-color: var(--have); }
     .level-result.is-out { border-color: #e07a6e; }
+    .level-copy {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 10px;
+    }
+    .level-copy .static-note { margin: 0; }
+    .level-chat { flex: 1 1 100%; }
     .level-verdict { margin: 0; font-weight: 700; }
     .level-rules { color: var(--muted); font-size: 14px; }
     .level-rules p { margin: 0 0 6px; }
@@ -592,6 +601,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=165"></script>
+  <script src="statics.js?v=166"></script>
 </body>
 </html>
