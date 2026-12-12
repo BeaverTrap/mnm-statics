@@ -985,18 +985,22 @@
     return Number.isInteger(value) ? String(value) : value.toFixed(2)
   }
 
-  function partyChatLine(lowest, highest, floor, ceiling, verdict) {
+  function partyChatLine(lowest, highest, floor, ceiling, lead) {
     const floorRaw = highest <= 15 ? floor : (highest * 2) / 3
     const floorShown = mathText(floorRaw)
-    const floorBit = highest <= 15
+    const floorMath = highest <= 15
       ? (highest + ' - 5 = ' + floor)
-      : (highest + ' x 2/3 = ' + floorShown + (floorShown === String(floor) ? '' : ', need ' + floor))
+      : (highest + ' x 2/3 = ' + floorShown + (floorShown === String(floor) ? '' : ', so ' + floor))
     const ceilingRaw = lowest <= 10 ? ceiling : (lowest * 3) / 2
     const ceilingShown = mathText(ceilingRaw)
-    const ceilingBit = lowest <= 10
+    const ceilingMath = lowest <= 10
       ? (lowest + ' + 5 = ' + ceiling)
-      : (lowest + ' x 1.5 = ' + ceilingShown + (ceilingShown === String(ceiling) ? '' : ', up to ' + ceiling))
-    return 'Party XP low ' + lowest + ' high ' + highest + ': need ' + floor + '+ (' + floorBit + '). Low ' + lowest + ' can take up to ' + ceiling + ' (' + ceilingBit + '). ' + verdict + '.'
+      : (lowest + ' x 1.5 = ' + ceilingShown + (ceilingShown === String(ceiling) ? '' : ', so ' + ceiling))
+    return [
+      lead,
+      'To group with level ' + highest + ', the lowest must be ' + floor + ' or higher. ' + floorMath + '.',
+      'Level ' + lowest + ' can group up to level ' + ceiling + '. ' + ceilingMath + '.',
+    ].join('\n')
   }
 
   function paintLevels(root) {
@@ -1098,8 +1102,20 @@
       detail.textContent = lowest + ' is under ' + floor + '+ for top ' + highest
     }
     result.append(verdict, detail)
-    const chatVerdict = verdict.textContent.replace('’', "'")
-    const line = partyChatLine(lowest, highest, floor, ceiling, chatVerdict)
+    const who = lowest === highest ? ('Level ' + lowest) : ('Levels ' + lowest + ' to ' + highest)
+    let lead = who + ' cannot share party XP.'
+    if (good) {
+      lead = who + ' can share party XP.'
+    } else if (!bandOk && lowest < floor) {
+      lead = who + ' cannot share party XP. ' + lowest + ' is below ' + floor + '.'
+    } else if (!bandOk) {
+      lead = who + ' cannot share party XP. ' + highest + ' is above ' + ceiling + '.'
+    } else if (knownYou && !youIn) {
+      lead = who + ' can share party XP, but you need ' + floor + ' or higher.'
+    } else {
+      lead = who + ' cannot share party XP. ' + lowest + ' is below ' + floor + '.'
+    }
+    const line = partyChatLine(lowest, highest, floor, ceiling, lead)
     const copyRow = document.createElement('div')
     copyRow.className = 'level-copy'
     const copy = document.createElement('button')
