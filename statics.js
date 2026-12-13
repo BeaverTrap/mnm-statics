@@ -73,7 +73,12 @@
   const beltSlots = new Set(['belt1', 'belt2', 'belt3'])
 
   let groups = []
+  let guilds = []
   let sheets = []
+  let guildSheets = []
+  let guildSelected = ''
+  let guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+  const guildMark = /^G\|([A-Z0-9]{6})\|(.+)$/
   let itemIndex = {}
   let classWeights = {}
   let prefs = { selected: '', publish: {} }
@@ -553,17 +558,492 @@
     }
   }
 
+  function parseGuild(row) {
+    const match = guildMark.exec(row && row.name ? row.name : '')
+    if (!match) {
+      return null
+    }
+    return { id: row.id, code: match[1], name: match[2], created_at: row.created_at }
+  }
+
+  function newGuildCode() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    const bytes = new Uint8Array(6)
+    crypto.getRandomValues(bytes)
+    let code = ''
+    for (const byte of bytes) {
+      code += alphabet[byte % alphabet.length]
+    }
+    return code
+  }
+
+  function readGuildSelected() {
+    try {
+      return localStorage.getItem('mm-guild-selected') || ''
+    } catch {
+      return ''
+    }
+  }
+
+  function writeGuildSelected(id) {
+    guildSelected = id
+    try {
+      localStorage.setItem('mm-guild-selected', id)
+    } catch {
+      /* The pick still lasts for this visit. */
+    }
+  }
+
+  function ownedGuildChars(guildId) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('mm-guild-chars') || '{}')
+      const list = saved && saved[guildId]
+      return Array.isArray(list) ? list.filter((id) => typeof id === 'string') : []
+    } catch {
+      return []
+    }
+  }
+
+  function rememberGuildChar(guildId, id) {
+    let saved = {}
+    try {
+      saved = JSON.parse(localStorage.getItem('mm-guild-chars') || '{}')
+    } catch {
+      saved = {}
+    }
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      saved = {}
+    }
+    const list = Array.isArray(saved[guildId]) ? saved[guildId].filter((row) => typeof row === 'string') : []
+    if (!list.includes(id)) {
+      list.push(id)
+    }
+    saved[guildId] = list
+    localStorage.setItem('mm-guild-chars', JSON.stringify(saved))
+  }
+
   async function loadGroups() {
-    groups = await api('/rest/v1/statics?select=id,name,created_at&order=name.asc', {
+    const rows = await api('/rest/v1/statics?select=id,name,created_at&order=name.asc', {
       headers: roomHeaders(),
     })
-    if (!Array.isArray(groups)) {
-      groups = []
-    }
+    const list = Array.isArray(rows) ? rows : []
+    groups = list.filter((row) => !parseGuild(row))
+    guilds = list.map(parseGuild).filter(Boolean).sort((left, right) => left.name.localeCompare(right.name))
     if (!groups.some((group) => group.id === prefs.selected)) {
       prefs.selected = groups[0] ? groups[0].id : ''
       writePrefs(prefs)
     }
+    if (!guildSelected) {
+      guildSelected = readGuildSelected()
+    }
+    if (!guilds.some((guild) => guild.id === guildSelected)) {
+      writeGuildSelected(guilds[0] ? guilds[0].id : '')
+    }
+  }
+
+  async function loadGuildSheets() {
+    if (!guildSelected) {
+      guildSheets = []
+      return
+    }
+    const rows = await api(
+      '/rest/v1/sheets?static_id=eq.' + encodeURIComponent(guildSelected)
+      + '&select=character_id,name,class,level,wearing,marks,updated_at&order=name.asc',
+      { headers: roomHeaders() },
+    )
+    guildSheets = Array.isArray(rows) ? rows : []
+  }
+
+  async function createGuild(name) {
+    let lastError = null
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const code = newGuildCode()
+      try {
+        const created = await api('/rest/v1/statics', {
+          method: 'POST',
+          headers: roomHeaders('return=representation'),
+          body: JSON.stringify({ name: 'G|' + code + '|' + name }),
+        })
+        const row = Array.isArray(created) ? created[0] : created
+        if (row && row.id) {
+          writeGuildSelected(row.id)
+        }
+        return
+      } catch (error) {
+        lastError = error
+        if (!/duplicate key/i.test(error.message)) {
+          throw error
+        }
+      }
+    }
+    throw lastError || new Error('Could not make an invite code.')
+  }
+
+  function joinGuild(code) {
+    const want = String(code || '').trim().toUpperCase()
+    const found = guilds.find((guild) => guild.code === want)
+    if (!found) {
+      return false
+    }
+    writeGuildSelected(found.id)
+    return true
+  }
+
+  function needLabel(id) {
+    const item = itemIndex[String(id)]
+    return item && item.n ? item.n : String(id)
+  }
+
+  function needKey(text) {
+    const want = String(text || '').trim()
+    if (!want) {
+      return ''
+    }
+    const lower = want.toLowerCase()
+    for (const [id, item] of Object.entries(itemIndex)) {
+      if (item && item.n && item.n.toLowerCase() === lower) {
+        return String(id)
+      }
+    }
+    return want.slice(0, 80)
+  }
+
+  function needLines(text) {
+    return String(text || '').split(/[\n,]/).map((line) => line.trim()).filter(Boolean)
+  }
+
+  function sheetNeeds(sheet) {
+    return Object.entries(sheet.marks || {})
+      .filter((entry) => entry[1] === 'want')
+      .map((entry) => needLabel(entry[0]))
+  }
+
+  function guildInviteLink(code) {
+    const url = new URL(location.href)
+    url.searchParams.set('join', code)
+    url.hash = 'guild'
+    return url.toString()
+  }
+
+  function guildBusy() {
+    const active = document.activeElement
+    if (!active || typeof active.closest !== 'function') {
+      return false
+    }
+    if (!active.closest('#panel-guild')) {
+      return false
+    }
+    const tag = active.tagName
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+  }
+
+  function paintGuildList() {
+    const list = document.querySelector('.guild-list')
+    if (!list) {
+      return
+    }
+    list.replaceChildren()
+    if (guilds.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'static-empty'
+      empty.textContent = 'No guilds yet. Create one and share the invite code.'
+      list.append(empty)
+      return
+    }
+    for (const guild of guilds) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'static-pick'
+      button.setAttribute('aria-pressed', guild.id === guildSelected ? 'true' : 'false')
+      button.textContent = guild.name
+      button.addEventListener('click', () => {
+        writeGuildSelected(guild.id)
+        guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+        setStatus('')
+        refresh().catch((error) => setStatus(error.message))
+      })
+      list.append(button)
+    }
+  }
+
+  function paintGuild() {
+    paintGuildList()
+    const panel = document.getElementById('panel-guild')
+    if (!panel) {
+      return
+    }
+    panel.replaceChildren()
+    const guild = guilds.find((row) => row.id === guildSelected)
+    const title = document.createElement('h1')
+    title.textContent = guild ? guild.name : 'Guild'
+    panel.append(title)
+    if (!guild) {
+      const note = document.createElement('p')
+      note.className = 'static-note'
+      note.textContent = 'Create a guild, or join one with an invite code. Anyone with the code can add a character.'
+      panel.append(note)
+      return
+    }
+
+    const kicker = document.createElement('p')
+    kicker.className = 'static-kicker'
+    kicker.textContent = 'Invite code'
+    const code = document.createElement('p')
+    code.className = 'guild-code'
+    code.textContent = guild.code
+    const invite = document.createElement('div')
+    invite.className = 'guild-invite'
+    const copyCode = document.createElement('button')
+    copyCode.type = 'button'
+    copyCode.textContent = 'Copy code'
+    copyCode.addEventListener('click', () => {
+      navigator.clipboard.writeText(guild.code).then(() => {
+        setStatus('Invite code copied.')
+      }).catch(() => {
+        setStatus(guild.code)
+      })
+    })
+    const copyLink = document.createElement('button')
+    copyLink.type = 'button'
+    copyLink.textContent = 'Copy invite link'
+    copyLink.addEventListener('click', () => {
+      const href = guildInviteLink(guild.code)
+      navigator.clipboard.writeText(href).then(() => {
+        setStatus('Invite link copied.')
+      }).catch(() => {
+        setStatus(href)
+      })
+    })
+    invite.append(copyCode, copyLink)
+    const hint = document.createElement('p')
+    hint.className = 'static-note'
+    hint.textContent = 'Send the code. Anyone who joins can add a character.'
+    panel.append(kicker, code, invite, hint)
+
+    const form = document.createElement('form')
+    form.className = 'guild-form'
+    const nameLabel = document.createElement('label')
+    nameLabel.textContent = 'Character'
+    const nameInput = document.createElement('input')
+    nameInput.name = 'name'
+    nameInput.maxLength = 32
+    nameInput.required = true
+    nameInput.value = guildDraft.name
+    nameLabel.append(nameInput)
+
+    const classLabel = document.createElement('label')
+    classLabel.textContent = 'Class'
+    const classSelect = document.createElement('select')
+    classSelect.name = 'class'
+    classSelect.required = true
+    const blank = document.createElement('option')
+    blank.value = ''
+    blank.textContent = 'Class'
+    classSelect.append(blank)
+    for (const [codeKey, label] of Object.entries(className).sort((left, right) => left[1].localeCompare(right[1]))) {
+      const option = document.createElement('option')
+      option.value = codeKey
+      option.textContent = label
+      classSelect.append(option)
+    }
+    classSelect.value = guildDraft.class
+    classLabel.append(classSelect)
+
+    const levelLabel = document.createElement('label')
+    levelLabel.textContent = 'Level'
+    const levelInput = document.createElement('input')
+    levelInput.name = 'level'
+    levelInput.type = 'number'
+    levelInput.min = '1'
+    levelInput.max = '60'
+    levelInput.step = '1'
+    levelInput.required = true
+    levelInput.value = guildDraft.level
+    levelLabel.append(levelInput)
+
+    const needsLabel = document.createElement('label')
+    needsLabel.textContent = 'Needs, one item per line'
+    const needsInput = document.createElement('textarea')
+    needsInput.name = 'needs'
+    needsInput.value = guildDraft.needs
+    needsLabel.append(needsInput)
+
+    const rememberDraft = () => {
+      guildDraft = {
+        name: nameInput.value,
+        class: classSelect.value,
+        level: levelInput.value,
+        needs: needsInput.value,
+        editing: guildDraft.editing,
+      }
+    }
+    nameInput.addEventListener('input', rememberDraft)
+    classSelect.addEventListener('change', rememberDraft)
+    levelInput.addEventListener('input', rememberDraft)
+    needsInput.addEventListener('input', rememberDraft)
+
+    const actions = document.createElement('div')
+    actions.className = 'guild-form-actions'
+    const save = document.createElement('button')
+    save.type = 'submit'
+    save.textContent = guildDraft.editing ? 'Save character' : 'Add character'
+    actions.append(save)
+    if (guildDraft.editing) {
+      const cancel = document.createElement('button')
+      cancel.type = 'button'
+      cancel.textContent = 'Cancel'
+      cancel.addEventListener('click', () => {
+        guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+        paintGuild()
+      })
+      actions.append(cancel)
+    }
+    form.append(nameLabel, classLabel, levelLabel, needsLabel, actions)
+    form.addEventListener('submit', (event) => {
+      event.preventDefault()
+      rememberDraft()
+      const name = guildDraft.name.trim()
+      const level = Math.trunc(Number(guildDraft.level))
+      if (name.length < 2) {
+        setStatus('Use at least 2 characters for the name.')
+        return
+      }
+      if (!guildDraft.class) {
+        setStatus('Pick a class.')
+        return
+      }
+      if (!(level >= 1 && level <= 60)) {
+        setStatus('Level needs to be from 1 to 60.')
+        return
+      }
+      const guildId = guild.id
+      const editing = guildDraft.editing
+      setStatus(editing ? 'Saving ' + name + '…' : 'Adding ' + name + '…')
+      loadItems().then(() => {
+        const marks = {}
+        for (const line of needLines(guildDraft.needs)) {
+          const key = needKey(line)
+          if (key) {
+            marks[key] = 'want'
+          }
+        }
+        const characterId = editing || crypto.randomUUID()
+        return api('/rest/v1/rpc/publish_sheet', {
+          method: 'POST',
+          headers: roomHeaders(),
+          body: JSON.stringify({
+            p_static_id: guildId,
+            p_character_id: characterId,
+            p_name: name,
+            p_class: guildDraft.class,
+            p_level: level,
+            p_wearing: {},
+            p_marks: marks,
+            p_secret: secretFor(characterId),
+          }),
+        }).then(() => {
+          rememberGuildChar(guildId, characterId)
+          guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+          setStatus(name + ' is on this guild.')
+          return refresh()
+        })
+      }).catch((error) => {
+        const owned = /owned by someone else/i.test(error.message)
+        setStatus(owned ? 'That character was added from another browser.' : error.message)
+      })
+    })
+    panel.append(form)
+
+    const needsBlock = document.createElement('section')
+    needsBlock.className = 'guild-needs'
+    const needsTitle = document.createElement('h2')
+    needsTitle.textContent = 'Who needs what'
+    needsBlock.append(needsTitle)
+    const byNeed = new Map()
+    for (const sheet of guildSheets) {
+      for (const label of sheetNeeds(sheet)) {
+        const key = label.toLowerCase()
+        let row = byNeed.get(key)
+        if (!row) {
+          row = { label, who: [] }
+          byNeed.set(key, row)
+        }
+        if (!row.who.includes(sheet.name)) {
+          row.who.push(sheet.name)
+        }
+      }
+    }
+    const needRows = [...byNeed.values()].sort((left, right) => right.who.length - left.who.length || left.label.localeCompare(right.label))
+    if (needRows.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'static-note'
+      empty.textContent = 'Needs show up here after someone adds a character.'
+      needsBlock.append(empty)
+    } else {
+      for (const row of needRows) {
+        const line = document.createElement('p')
+        line.textContent = row.label + ' — ' + row.who.join(', ')
+        needsBlock.append(line)
+      }
+    }
+    panel.append(needsBlock)
+
+    const rosterTitle = document.createElement('h2')
+    rosterTitle.textContent = 'Roster'
+    panel.append(rosterTitle)
+    if (guildSheets.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'static-empty'
+      empty.textContent = 'No characters on this guild yet.'
+      panel.append(empty)
+      return
+    }
+    const owned = new Set(ownedGuildChars(guild.id))
+    const roster = document.createElement('div')
+    roster.className = 'guild-roster'
+    for (const sheet of guildSheets) {
+      const card = document.createElement('article')
+      card.className = 'guild-row'
+      const heading = document.createElement('h2')
+      const named = className[sheet.class] || sheet.class || ''
+      heading.textContent = sheet.name + ' · ' + named + ' ' + sheet.level
+      card.append(heading)
+      const needs = sheetNeeds(sheet)
+      const need = document.createElement('p')
+      need.className = 'guild-need'
+      need.textContent = needs.length ? ('Needs ' + needs.join(', ')) : 'No needs listed'
+      card.append(need)
+      const when = whenLabel(sheet.updated_at)
+      if (when) {
+        const time = document.createElement('p')
+        time.className = 'static-when'
+        time.textContent = 'Updated ' + when
+        card.append(time)
+      }
+      if (owned.has(sheet.character_id)) {
+        const edit = document.createElement('button')
+        edit.type = 'button'
+        edit.className = 'static-copy'
+        edit.textContent = 'Edit'
+        edit.addEventListener('click', () => {
+          guildDraft = {
+            name: sheet.name || '',
+            class: sheet.class || '',
+            level: String(sheet.level || ''),
+            needs: sheetNeeds(sheet).join('\n'),
+            editing: sheet.character_id,
+          }
+          paintGuild()
+          const field = document.querySelector('#panel-guild input[name="name"]')
+          if (field) {
+            field.focus()
+          }
+        })
+        card.append(edit)
+      }
+      roster.append(card)
+    }
+    panel.append(roster)
   }
 
   async function loadSheets() {
@@ -1171,6 +1651,9 @@
     paintList(root)
     paintPeople(root)
     paintLevels(root)
+    if (!guildBusy()) {
+      paintGuild()
+    }
     const panel = root.querySelector('.static-detail')
     panel.replaceChildren()
     const group = groups.find((row) => row.id === prefs.selected)
@@ -1217,6 +1700,7 @@
     prefs = readPrefs()
     await loadGroups()
     await loadSheets()
+    await loadGuildSheets()
     paint(document.getElementById('statics'))
   }
 
@@ -1224,8 +1708,15 @@
     if (location.hash === '#levels') {
       return 'levels'
     }
+    if (location.hash === '#guild' || location.hash.startsWith('#guild/') || new URLSearchParams(location.search).get('join')) {
+      return 'guild'
+    }
     try {
-      return localStorage.getItem('mm-statics-tab') === 'levels' ? 'levels' : 'statics'
+      const saved = localStorage.getItem('mm-statics-tab')
+      if (saved === 'levels' || saved === 'guild') {
+        return saved
+      }
+      return 'statics'
     } catch {
       return 'statics'
     }
@@ -1234,20 +1725,34 @@
   function showTab(tab) {
     const root = document.getElementById('statics')
     const levels = tab === 'levels'
+    const guild = tab === 'guild'
     root.classList.toggle('is-levels', levels)
-    document.getElementById('tab-statics').setAttribute('aria-selected', levels ? 'false' : 'true')
+    root.classList.toggle('is-guild', guild)
+    document.getElementById('tab-statics').setAttribute('aria-selected', !levels && !guild ? 'true' : 'false')
     document.getElementById('tab-levels').setAttribute('aria-selected', levels ? 'true' : 'false')
-    document.querySelector('.static-people').hidden = levels
-    document.getElementById('panel-statics').hidden = levels
+    document.getElementById('tab-guild').setAttribute('aria-selected', guild ? 'true' : 'false')
+    document.querySelector('.static-people').hidden = levels || guild
+    document.getElementById('panel-statics').hidden = levels || guild
     document.getElementById('panel-levels').hidden = !levels
+    document.getElementById('panel-guild').hidden = !guild
+    const staticSide = document.querySelector('.static-side-statics')
+    const guildSide = document.querySelector('.static-side-guilds')
+    if (staticSide) {
+      staticSide.hidden = guild
+    }
+    if (guildSide) {
+      guildSide.hidden = !guild
+    }
     try {
-      localStorage.setItem('mm-statics-tab', levels ? 'levels' : 'statics')
+      localStorage.setItem('mm-statics-tab', guild ? 'guild' : levels ? 'levels' : 'statics')
     } catch {
       /* The tab still changes for this visit. */
     }
-    const next = levels ? '#levels' : '#statics'
-    if (location.hash !== next) {
-      history.replaceState(null, '', next)
+    const next = guild ? '#guild' : levels ? '#levels' : '#statics'
+    const keepJoin = guild && new URLSearchParams(location.search).get('join')
+    const hashOk = location.hash === next || (guild && location.hash.startsWith('#guild/'))
+    if (!hashOk || (location.search && !keepJoin)) {
+      history.replaceState(null, '', (keepJoin ? location.search : '') + next)
     }
   }
 
@@ -1259,7 +1764,9 @@
     const form = root.querySelector('.static-create')
     for (const button of root.querySelectorAll('.page-tabs button')) {
       button.addEventListener('click', () => {
-        showTab(button.dataset.tab === 'levels' ? 'levels' : 'statics')
+        const tab = button.dataset.tab
+        showTab(tab === 'levels' || tab === 'guild' ? tab : 'statics')
+        paint(root)
       })
     }
     showTab(savedTab())
@@ -1281,6 +1788,45 @@
       levelHighTouched = true
       rememberPartyLevels(lowInput.value, highInput.value)
       paintLevels(root)
+    })
+    const guildCreate = root.querySelector('.guild-create')
+    const guildJoin = root.querySelector('.guild-join')
+    guildCreate.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const input = guildCreate.querySelector('input')
+      const name = input.value.trim()
+      if (name.length < 2) {
+        setStatus('Use at least 2 characters.')
+        return
+      }
+      if (name.includes('|')) {
+        setStatus('Leave the | out of the guild name.')
+        return
+      }
+      createGuild(name).then(() => {
+        input.value = ''
+        guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+        setStatus('Guild created. Share the invite code.')
+        return refresh()
+      }).catch((error) => {
+        setStatus(error.message)
+      })
+    })
+    guildJoin.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const input = guildJoin.querySelector('input')
+      const code = input.value.trim().toUpperCase()
+      loadGroups().then(() => {
+        if (!joinGuild(code)) {
+          setStatus('No guild uses that invite code.')
+          return
+        }
+        input.value = ''
+        guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+        setStatus('')
+        showTab('guild')
+        return refresh()
+      }).catch((error) => setStatus(error.message))
     })
     form.addEventListener('submit', (event) => {
       event.preventDefault()
@@ -1316,7 +1862,22 @@
       askSkin({ type: 'refresh' })
       refresh().catch((error) => setStatus(error.message))
     })
-    refresh().catch((error) => setStatus(error.message))
+    const pendingJoin = (() => {
+      const query = (new URLSearchParams(location.search).get('join') || '').trim().toUpperCase()
+      const hash = location.hash.match(/^#guild\/([A-Za-z0-9]+)/)
+      return query || (hash ? hash[1].toUpperCase() : '')
+    })()
+    refresh().then(() => {
+      if (!pendingJoin) {
+        return
+      }
+      if (!joinGuild(pendingJoin)) {
+        setStatus('No guild uses that invite code.')
+        return
+      }
+      showTab('guild')
+      return refresh()
+    }).catch((error) => setStatus(error.message))
     loadItems().then(() => {
       if (document.getElementById('statics')) {
         paint(document.getElementById('statics'))

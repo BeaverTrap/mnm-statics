@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.0
+// @version      1.59.1
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -4079,7 +4079,7 @@ function refreshStaticCast(force) {
       } catch {
         groups = []
       }
-      groups = Array.isArray(groups) ? groups : []
+      groups = Array.isArray(groups) ? groups.filter((group) => !/^G\|[A-Z0-9]{6}\|/.test(group && group.name ? group.name : '')) : []
       if (!id) {
         staticFetchBusy = false
         staticFetchAt = Date.now()
