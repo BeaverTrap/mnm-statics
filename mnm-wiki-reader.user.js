@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.12
+// @version      1.59.13
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -1678,13 +1678,47 @@
 
   function arcaneRoster() {
     const data = readGear()
-    const local = Array.isArray(data.characters) ? data.characters : []
-    const seen = new Set(local.map((row) => row.id))
-    const shared = (Array.isArray(page.__mmSheets) ? page.__mmSheets : []).filter((row) => row && row.id && !seen.has(row.id))
-    const characters = [...local, ...shared]
-    const selectedId = characters.some((row) => row.id === data.view) ? data.view : data.active
+    const characters = (Array.isArray(page.__mmGuildSheets) ? page.__mmGuildSheets : []).filter((row) => row && row.id && row.name)
+    const selectedId = characters.some((row) => row.id === data.view) ? data.view : ''
     const character = characters.find((row) => row.id === selectedId) || characters[0] || null
     return { characters, character }
+  }
+
+  function paintGuildChoices(parent) {
+    const guilds = Array.isArray(page.__mmGuilds) ? page.__mmGuilds : []
+    if (!guilds.length) {
+      return
+    }
+    const selected = typeof page.__mmGuildId === 'string' ? page.__mmGuildId : ''
+    const row = document.createElement('div')
+    row.className = 'mm-static'
+    const label = document.createElement('span')
+    label.className = 'mm-who'
+    label.textContent = 'Guild'
+    row.append(label)
+    for (const guild of guilds) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = guild.name
+      if (guild.id === selected) {
+        button.classList.add('mm-on')
+      }
+      button.addEventListener('click', () => {
+        GM_setValue('guild-selected', guild.id)
+        const box = document.getElementById('mm-chars')
+        if (box) {
+          box.dataset.sig = ''
+        }
+        const gear = document.getElementById('mm-gear')
+        if (gear) {
+          gear.dataset.sig = ''
+        }
+        gradeCache = { key: '', map: null }
+        refreshGuildNeeds(true)
+      })
+      row.append(button)
+    }
+    parent.append(row)
   }
 
   function paintStaticChoices(parent) {
@@ -1922,19 +1956,26 @@
     }
     const { characters, character } = arcaneRoster()
     const active = character ? character.id : ''
-    const groups = Array.isArray(page.__mmGroups) ? page.__mmGroups : []
-    const staticId = staticPrefs().selected
-    const signature = `${active}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}|${staticId}|${groups.map((group) => group.id).join(',')}`
+    const guilds = Array.isArray(page.__mmGuilds) ? page.__mmGuilds : []
+    const guildId = typeof page.__mmGuildId === 'string' ? page.__mmGuildId : ''
+    const signature = `${guildId}|${active}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}|${guilds.map((guild) => guild.id).join(',')}`
     if (box.dataset.sig === signature) {
       return
     }
     box.dataset.sig = signature
     box.replaceChildren()
-    paintStaticChoices(box)
+    paintGuildChoices(box)
+    if (!page.__mmGuildReady) {
+      const note = document.createElement('div')
+      note.className = 'mm-note'
+      note.textContent = 'Loading the guild…'
+      box.append(note)
+      return
+    }
     if (!characters.length) {
       const note = document.createElement('div')
       note.className = 'mm-note'
-      note.textContent = 'Open Arcane Ledger in this browser once. Your characters will show up here.'
+      note.textContent = guilds.length ? 'Nobody is on this guild yet.' : 'No guild yet.'
       box.append(note)
       return
     }
@@ -2700,7 +2741,7 @@
     edit.textContent = 'Edit character'
     head.append(brand, edit)
     box.append(head)
-    paintStaticChoices(box)
+    paintGuildChoices(box)
     if (!data.byName || !Object.keys(data.byName).length) {
       paintChat([])
       const note = document.createElement('div')
@@ -3974,6 +4015,7 @@
   }
 
   startArcaneCatalogSync()
+  refreshGuildNeeds(true)
   page.setInterval(() => {
     if (!readerOn()) {
       return
@@ -4288,8 +4330,11 @@ let guildFetchAt = 0
 let guildFetchBusy = false
 let guildFetchFor = ''
 
-function rememberGuildSheets(sheets) {
+function rememberGuildSheets(guilds, guildId, sheets) {
   const target = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
+  target.__mmGuilds = guilds
+  target.__mmGuildId = guildId
+  target.__mmGuildReady = true
   target.__mmGuildSheets = (Array.isArray(sheets) ? sheets : []).map((row) => ({
     id: row.character_id,
     name: row.name,
@@ -4297,7 +4342,7 @@ function rememberGuildSheets(sheets) {
     level: row.level,
     marks: row.marks || {},
     wearing: row.wearing || {},
-  })).filter((row) => row.name)
+  })).filter((row) => row.id && row.name)
   target.dispatchEvent(new CustomEvent('mm-statics'))
 }
 
@@ -4305,22 +4350,8 @@ function refreshGuildNeeds(force) {
   if (guildFetchBusy) {
     return
   }
-  const ids = Object.keys(guildPublish()).filter((id) => typeof id === 'string' && id)
-  const selected = GM_getValue('guild-selected', '')
-  if (typeof selected === 'string' && selected && !ids.includes(selected)) {
-    ids.push(selected)
-  }
-  const key = ids.slice().sort().join(',')
   const now = Date.now()
-  if (!force && guildFetchFor === key && now - guildFetchAt < 20000) {
-    return
-  }
-  if (!ids.length) {
-    guildFetchFor = ''
-    guildFetchAt = Date.now()
-    if (Array.isArray((typeof unsafeWindow === 'undefined' ? window : unsafeWindow).__mmGuildSheets) && (typeof unsafeWindow === 'undefined' ? window : unsafeWindow).__mmGuildSheets.length) {
-      rememberGuildSheets([])
-    }
+  if (!force && now - guildFetchAt < 20000) {
     return
   }
   guildFetchBusy = true
@@ -4328,26 +4359,57 @@ function refreshGuildNeeds(force) {
     apikey: staticRoomKey,
     Authorization: 'Bearer ' + staticRoomKey,
   }
-  const filter = ids.map((id) => encodeURIComponent(id)).join(',')
+  const fail = () => {
+    guildFetchBusy = false
+  }
   GM_xmlhttpRequest({
     method: 'GET',
-    url: `${staticRoom}/rest/v1/sheets?static_id=in.(${filter})&select=character_id,name,class,level,wearing,marks`,
+    url: staticRoom + '/rest/v1/statics?select=id,name&order=name.asc',
     headers,
-    onload(res) {
-      let sheets = []
+    onload(list) {
+      let rows = []
       try {
-        sheets = JSON.parse(res.responseText)
+        rows = JSON.parse(list.responseText)
       } catch {
-        sheets = []
+        rows = []
       }
-      guildFetchBusy = false
-      guildFetchAt = Date.now()
-      guildFetchFor = key
-      rememberGuildSheets(Array.isArray(sheets) ? sheets : [])
+      const guilds = (Array.isArray(rows) ? rows : []).map((row) => {
+        const match = /^G\|([A-Z0-9]{6})\|(.+)$/.exec(row && row.name ? row.name : '')
+        if (!match || !row.id) {
+          return null
+        }
+        return { id: row.id, code: match[1], name: match[2] }
+      }).filter(Boolean).sort((left, right) => left.name.localeCompare(right.name))
+      const saved = GM_getValue('guild-selected', '')
+      const guildId = guilds.some((guild) => guild.id === saved) ? saved : (guilds[0] ? guilds[0].id : '')
+      if (guildId && guildId !== saved) {
+        GM_setValue('guild-selected', guildId)
+      }
+      if (!guildId) {
+        guildFetchBusy = false
+        guildFetchAt = Date.now()
+        rememberGuildSheets(guilds, '', [])
+        return
+      }
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url: `${staticRoom}/rest/v1/sheets?static_id=eq.${encodeURIComponent(guildId)}&select=character_id,name,class,level,wearing,marks&order=name.asc`,
+        headers,
+        onload(res) {
+          let sheets = []
+          try {
+            sheets = JSON.parse(res.responseText)
+          } catch {
+            sheets = []
+          }
+          guildFetchBusy = false
+          guildFetchAt = Date.now()
+          rememberGuildSheets(guilds, guildId, Array.isArray(sheets) ? sheets : [])
+        },
+        onerror: fail,
+      })
     },
-    onerror() {
-      guildFetchBusy = false
-    },
+    onerror: fail,
   })
 }
 
