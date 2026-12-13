@@ -1216,6 +1216,7 @@
     }
     return publishCharacter(groupId, character, rank).then(() => {
       rememberGuildChar(groupId, sheet.character_id)
+      rememberGuildWatch(groupId, character)
       if (rank && canEditGuild(groupId) && guildRanks.includes(rankOverride)) {
         return applyOwnerRank(groupId, sheet.character_id, rank).then(() => true)
       }
@@ -1231,6 +1232,9 @@
       return Promise.resolve()
     }
     const jobs = guildSheets.filter((sheet) => {
+      if (secretCandidates(sheet.character_id).length === 0) {
+        return false
+      }
       const source = characterForSheet(sheet)
       return source && packedGear(sheet) !== packedGear(source)
     })
@@ -1460,6 +1464,51 @@
       return Array.isArray(list) ? list.filter((id) => typeof id === 'string') : []
     } catch {
       return []
+    }
+  }
+
+  function rememberGuildWatch(guildId, character) {
+    const secret = secretCandidates(character.id)[0]
+    if (!guildId || !character || !character.id || !secret) {
+      return
+    }
+    let saved = {}
+    try {
+      saved = JSON.parse(localStorage.getItem('mm-guild-watch') || '{}')
+    } catch {
+      saved = {}
+    }
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      saved = {}
+    }
+    const group = saved[guildId] && typeof saved[guildId] === 'object' && !Array.isArray(saved[guildId]) ? saved[guildId] : {}
+    group[character.id] = {
+      secret,
+      name: String(character.name || ''),
+      class: String(character.class || ''),
+    }
+    saved[guildId] = group
+    try {
+      localStorage.setItem('mm-guild-watch', JSON.stringify(saved))
+    } catch {
+      /* The skin copy can still remember it. */
+    }
+    askSkin({ type: 'watch', watch: saved })
+  }
+
+  function syncGuildWatch() {
+    if (!guildSelected) {
+      return
+    }
+    for (const sheet of guildSheets) {
+      if (secretCandidates(sheet.character_id).length === 0) {
+        continue
+      }
+      rememberGuildWatch(guildSelected, {
+        id: sheet.character_id,
+        name: sheet.name,
+        class: sheet.class,
+      })
     }
   }
 
@@ -1889,6 +1938,7 @@
     }
     return publishCharacter(guildSelected, character, 'Member').then(() => {
       rememberGuildChar(guildSelected, character.id)
+      rememberGuildWatch(guildSelected, character)
       lastShareText = stamp
       const field = document.querySelector('.share-add input')
       if (field) {
@@ -2050,6 +2100,7 @@
           next[guild.id] = ranks
           writeGuildPublish(next)
           rememberGuildChar(guild.id, character.id)
+          rememberGuildWatch(guild.id, character)
           if (canEditGuild(guild.id)) {
             return applyOwnerRank(guild.id, character.id, rank)
           }
@@ -3730,6 +3781,7 @@
     await loadGuildEditors()
     await loadSheets()
     await loadGuildSheets()
+    syncGuildWatch()
     paint(document.getElementById('statics'))
     await applyShareFromPage()
     await syncGuildFromRoster()

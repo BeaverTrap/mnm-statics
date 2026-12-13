@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.8
+// @version      1.59.9
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -4089,6 +4089,9 @@ function onStaticCommand(event) {
     }
   } else if (command.type === 'view' && typeof command.id === 'string') {
     saveStaticView(command.id)
+  } else if (command.type === 'watch' && command.watch && typeof command.watch === 'object' && !Array.isArray(command.watch)) {
+    GM_setValue('guild-watch', command.watch)
+    pushGuildWatch()
   } else if (command.type === 'push') {
     ensureArcaneFrame(true)
     pushStaticSheets()
@@ -4309,6 +4312,96 @@ function refreshGuildNeeds(force) {
       guildFetchBusy = false
     },
   })
+}
+
+function pushGuildWatch() {
+  const watch = GM_getValue('guild-watch', {})
+  const characters = GM_getValue('arcane-characters', [])
+  if (!watch || typeof watch !== 'object' || Array.isArray(watch) || !Array.isArray(characters) || characters.length === 0) {
+    return
+  }
+  const saved = GM_getValue('guild-watch-sent', {})
+  const sent = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
+  for (const [groupId, sheets] of Object.entries(watch)) {
+    if (!sheets || typeof sheets !== 'object' || Array.isArray(sheets)) {
+      continue
+    }
+    for (const [characterId, info] of Object.entries(sheets)) {
+      if (!info || typeof info.secret !== 'string' || info.secret.length < 16 || info.secret.length > 120) {
+        continue
+      }
+      const name = String(info.name || '').trim().toLowerCase()
+      const klass = String(info.class || '').trim().toUpperCase()
+      const source = characters.find((row) => row && row.id === characterId)
+        || characters.find((row) => row && String(row.name || '').trim().toLowerCase() === name && String(row.class || '').trim().toUpperCase() === klass)
+        || characters.find((row) => row && String(row.name || '').trim().toLowerCase() === name)
+      if (!source || !source.name || !source.class) {
+        continue
+      }
+      const wearing = {}
+      for (const [slot, id] of Object.entries(source.wearing || {})) {
+        const num = Number(id)
+        if (slot && Number.isFinite(num)) {
+          wearing[slot] = num
+        }
+      }
+      const marks = {}
+      for (const [id, mark] of Object.entries(source.marks || {})) {
+        if (mark === 'have' || mark === 'want') {
+          marks[String(id)] = mark
+        }
+      }
+      const packed = JSON.stringify({
+        name: source.name,
+        class: source.class,
+        level: Number(source.level) || 1,
+        wearing,
+        marks,
+      })
+      const key = groupId + '|' + characterId
+      if (sent[key] === packed) {
+        continue
+      }
+      sent[key] = packed
+      GM_xmlhttpRequest({
+        method: 'POST',
+        url: staticRoom + '/rest/v1/rpc/publish_sheet',
+        headers: {
+          apikey: staticRoomKey,
+          Authorization: 'Bearer ' + staticRoomKey,
+          'Content-Type': 'application/json',
+        },
+        data: JSON.stringify({
+          p_static_id: groupId,
+          p_character_id: characterId,
+          p_name: source.name,
+          p_class: source.class,
+          p_level: Number(source.level) || 1,
+          p_wearing: wearing,
+          p_marks: marks,
+          p_secret: info.secret,
+          p_rank: '',
+        }),
+        onload(response) {
+          if (!response || response.status >= 300) {
+            const latest = GM_getValue('guild-watch-sent', {})
+            if (latest && typeof latest === 'object') {
+              delete latest[key]
+              GM_setValue('guild-watch-sent', latest)
+            }
+          }
+        },
+        onerror() {
+          const latest = GM_getValue('guild-watch-sent', {})
+          if (latest && typeof latest === 'object') {
+            delete latest[key]
+            GM_setValue('guild-watch-sent', latest)
+          }
+        },
+      })
+    }
+  }
+  GM_setValue('guild-watch-sent', sent)
 }
 
 function pushStaticSheets() {
@@ -4645,6 +4738,7 @@ function watchLedger() {
     GM_setValue('arcane-active', state.active || '')
     bump()
     pushStaticSheets()
+    pushGuildWatch()
   }
 
   function flushSave() {
