@@ -199,16 +199,21 @@
     localStorage.setItem(prefsKey, JSON.stringify(next))
   }
 
+  function savedSecret(snap, id) {
+    const existing = snap && snap.secrets && snap.secrets[id]
+    return typeof existing === 'string' && existing.length >= 16 ? existing : ''
+  }
+
   function secretFor(id) {
     const snap = localSnapshot()
+    const existing = savedSecret(snap, id)
+    if (existing) {
+      return existing
+    }
     if (snap) {
-      const existing = snap.secrets && snap.secrets[id]
-      if (typeof existing === 'string' && existing.length >= 16) {
-        return existing
-      }
       askSkin({ type: 'secret', id })
-      const created = window.__mmLocalRoster && window.__mmLocalRoster.secrets && window.__mmLocalRoster.secrets[id]
-      if (typeof created === 'string' && created.length >= 16) {
+      const created = savedSecret(localSnapshot(), id)
+      if (created) {
         return created
       }
     }
@@ -659,17 +664,53 @@
       || null
   }
 
-  function forceSheet(sheet, groupId) {
-    setStatus('Updating ' + sheet.name + '…')
-    askSkin({ type: 'push' })
+  function packedGear(row) {
+    const wearing = []
+    const marks = []
+    for (const [slot, id] of Object.entries((row && row.wearing) || {})) {
+      const num = Number(id)
+      if (slot && Number.isFinite(num)) {
+        wearing.push(slot + ':' + num)
+      }
+    }
+    for (const [id, mark] of Object.entries((row && row.marks) || {})) {
+      if (mark === 'have' || mark === 'want') {
+        marks.push(String(id) + ':' + mark)
+      }
+    }
+    wearing.sort()
+    marks.sort()
+    return JSON.stringify({
+      name: String((row && row.name) || '').trim(),
+      class: String((row && row.class) || '').toUpperCase(),
+      level: Number(row && row.level) || 1,
+      wearing,
+      marks,
+    })
+  }
+
+  function waitForRoster() {
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = () => {
+        if (settled) {
+          return
+        }
+        settled = true
+        document.removeEventListener('mm-roster', finish)
+        resolve()
+      }
+      document.addEventListener('mm-roster', finish)
+      window.setTimeout(finish, 700)
+    })
+  }
+
+  function publishSheetFromSource(sheet, groupId, rankOverride) {
     const source = characterForSheet(sheet)
     if (!source) {
-      refresh().then(() => {
-        setStatus('No Arcane save for ' + sheet.name + ' in this browser. Open Arcane Ledger here, save, then Update again.')
-      }).catch((error) => setStatus(error.message))
-      return
+      return Promise.resolve(false)
     }
-    const rank = guildRanks.includes(sheet.rank) ? sheet.rank : ''
+    const rank = guildRanks.includes(rankOverride) ? rankOverride : (guildRanks.includes(sheet.rank) ? sheet.rank : '')
     const character = {
       id: sheet.character_id,
       name: source.name,
@@ -678,7 +719,7 @@
       wearing: source.wearing || {},
       marks: source.marks || {},
     }
-    publishCharacter(groupId, character, rank).then(() => {
+    return publishCharacter(groupId, character, rank).then(() => {
       if (rank) {
         const next = readGuildPublish()
         const ranks = next[groupId] && typeof next[groupId] === 'object' ? next[groupId] : {}
@@ -687,9 +728,57 @@
         writeGuildPublish(next)
         rememberGuildChar(groupId, sheet.character_id)
       }
+      return true
+    })
+  }
+
+  let guildSyncing = false
+  let guildSyncKey = ''
+
+  function syncGuildFromRoster() {
+    if (guildSyncing || !guildSelected || guildSheets.length === 0) {
+      return Promise.resolve()
+    }
+    const jobs = guildSheets.filter((sheet) => {
+      const source = characterForSheet(sheet)
+      return source && packedGear(sheet) !== packedGear(source)
+    })
+    if (jobs.length === 0) {
+      guildSyncKey = ''
+      return Promise.resolve()
+    }
+    const key = jobs.map((sheet) => sheet.character_id + packedGear(characterForSheet(sheet))).join('|')
+    if (key === guildSyncKey) {
+      return Promise.resolve()
+    }
+    guildSyncKey = key
+    guildSyncing = true
+    setStatus('Updating ' + jobs.map((sheet) => sheet.name).join(', ') + '…')
+    return Promise.all(jobs.map((sheet) => publishSheetFromSource(sheet, guildSelected))).then(() => {
       return refresh()
     }).then(() => {
-      setStatus(sheet.name + ' updated.')
+      setStatus(jobs.map((sheet) => sheet.name).join(', ') + ' updated from Arcane.')
+    }).catch((error) => {
+      const owned = /owned by someone else/i.test(error.message)
+      setStatus(owned ? 'That character was added from another browser.' : error.message)
+    }).finally(() => {
+      guildSyncing = false
+    })
+  }
+
+  function forceSheet(sheet, groupId, rankOverride) {
+    setStatus('Updating ' + sheet.name + '…')
+    guildSyncKey = ''
+    askSkin({ type: 'push' })
+    waitForRoster().then(() => {
+      const source = characterForSheet(sheet)
+      if (!source) {
+        setStatus('No Arcane save for ' + sheet.name + ' in this browser. Open Arcane Ledger here, save, then Update again.')
+        return null
+      }
+      return publishSheetFromSource(sheet, groupId, rankOverride).then(() => refresh()).then(() => {
+        setStatus(sheet.name + ' updated.')
+      })
     }).catch((error) => {
       const owned = /owned by someone else/i.test(error.message)
       setStatus(owned ? 'That character was added from another browser.' : error.message)
@@ -1076,6 +1165,12 @@
           return
         }
         guildDraft.rank = rank
+        const existing = guildSheets.find((sheet) => sheet.character_id === character.id)
+          || guildSheets.find((sheet) => String(sheet.name || '').trim().toLowerCase() === String(character.name || '').trim().toLowerCase())
+        if (existing) {
+          forceSheet(existing, guild.id, rank)
+          return
+        }
         setStatus('Publishing ' + character.name + '…')
         publishCharacter(guild.id, character, rank).then(() => {
           const next = readGuildPublish()
@@ -2293,6 +2388,7 @@
     await loadSheets()
     await loadGuildSheets()
     paint(document.getElementById('statics'))
+    await syncGuildFromRoster()
   }
 
   function savedTab() {
@@ -2445,6 +2541,7 @@
       }
       prefs = readPrefs()
       paint(current)
+      syncGuildFromRoster()
     })
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') {
