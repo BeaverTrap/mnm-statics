@@ -656,8 +656,30 @@
     .static-links { display: flex; flex-wrap: wrap; gap: 8px 14px; }
     .static-want { color: var(--want); }
     .static-have { color: var(--have); }
-    .static-marks .static-want + .static-links a { color: var(--want); }
-    .static-marks .static-have + .static-links a { color: var(--have); }
+    .mark-fold {
+      margin: 8px 0 0;
+      border-top: 1px solid var(--line);
+    }
+    .mark-fold summary {
+      cursor: pointer;
+      padding: 8px 0;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .mark-fold summary::marker { color: var(--muted); }
+    .mark-fold.static-want summary { color: var(--want); }
+    .mark-fold.static-have summary { color: var(--have); }
+    .mark-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin: 0 0 8px;
+      padding: 0 0 4px 4px;
+    }
+    .mark-fold.static-want .mark-list a { color: var(--want); }
+    .mark-fold.static-have .mark-list a { color: var(--have); }
     .static-status {
       position: fixed;
       left: 296px;
@@ -755,6 +777,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=177"></script>
+  <script src="statics.js?v=178"></script>
 </body>
 </html>

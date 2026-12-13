@@ -490,6 +490,33 @@
     'belt1', 'belt2', 'belt3', 'ammo',
   ]
 
+  const markOpen = new Set()
+
+  function markList(owner, kind, label, entries, byId) {
+    const details = document.createElement('details')
+    details.className = 'mark-fold static-' + kind
+    const key = owner + ':' + kind
+    details.open = markOpen.has(key)
+    details.addEventListener('toggle', () => {
+      if (details.open) {
+        markOpen.add(key)
+      } else {
+        markOpen.delete(key)
+      }
+    })
+    const summary = document.createElement('summary')
+    summary.textContent = label + ' ' + entries.length
+    const list = document.createElement('div')
+    list.className = 'mark-list'
+    const rows = entries.map(([id]) => ({ id, name: itemLabel(byId, id) }))
+    rows.sort((left, right) => left.name.localeCompare(right.name))
+    for (const row of rows) {
+      list.append(itemLink(row.id, row.name))
+    }
+    details.append(summary, list)
+    return details
+  }
+
   function itemLink(id, label) {
     const link = document.createElement('a')
     link.href = 'https://arcaneledger.tools/item/' + encodeURIComponent(String(id))
@@ -1058,28 +1085,10 @@
         const marks = document.createElement('div')
         marks.className = 'static-marks'
         if (wants.length > 0) {
-          const wantLabel = document.createElement('p')
-          wantLabel.className = 'static-kicker static-want'
-          wantLabel.textContent = 'Wants'
-          marks.append(wantLabel)
-          const row = document.createElement('div')
-          row.className = 'static-links'
-          for (const [id] of wants) {
-            row.append(itemLink(id, itemLabel(byId, id)))
-          }
-          marks.append(row)
+          marks.append(markList(sheet.character_id, 'want', 'Wants', wants, byId))
         }
         if (haves.length > 0) {
-          const haveLabel = document.createElement('p')
-          haveLabel.className = 'static-kicker static-have'
-          haveLabel.textContent = 'Haves'
-          marks.append(haveLabel)
-          const row = document.createElement('div')
-          row.className = 'static-links'
-          for (const [id] of haves) {
-            row.append(itemLink(id, itemLabel(byId, id)))
-          }
-          marks.append(row)
+          marks.append(markList(sheet.character_id, 'have', 'Haves', haves, byId))
         }
         card.append(marks)
       }
@@ -1776,28 +1785,10 @@
         const marks = document.createElement('div')
         marks.className = 'static-marks'
         if (wants.length > 0) {
-          const wantLabel = document.createElement('p')
-          wantLabel.className = 'static-kicker static-want'
-          wantLabel.textContent = 'Wants'
-          marks.append(wantLabel)
-          const row = document.createElement('div')
-          row.className = 'static-links'
-          for (const [id] of wants) {
-            row.append(itemLink(id, itemLabel(byId, id)))
-          }
-          marks.append(row)
+          marks.append(markList(sheet.character_id, 'want', 'Wants', wants, byId))
         }
         if (haves.length > 0) {
-          const haveLabel = document.createElement('p')
-          haveLabel.className = 'static-kicker static-have'
-          haveLabel.textContent = 'Haves'
-          marks.append(haveLabel)
-          const row = document.createElement('div')
-          row.className = 'static-links'
-          for (const [id] of haves) {
-            row.append(itemLink(id, itemLabel(byId, id)))
-          }
-          marks.append(row)
+          marks.append(markList(sheet.character_id, 'have', 'Haves', haves, byId))
         }
         card.append(marks)
       }
