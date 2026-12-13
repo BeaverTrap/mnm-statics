@@ -1127,9 +1127,44 @@
       return byId
     }
     const name = String(sheet.name || '').trim().toLowerCase()
-    return people.find((row) => String(row.name || '').trim().toLowerCase() === name && (!sheet.class || row.class === sheet.class))
+    const klass = String(sheet.class || '').trim().toUpperCase()
+    return people.find((row) => String(row.name || '').trim().toLowerCase() === name && (!klass || String(row.class || '').trim().toUpperCase() === klass))
       || people.find((row) => String(row.name || '').trim().toLowerCase() === name)
       || null
+  }
+
+  function pullArcaneSave() {
+    let frame = document.getElementById('mm-ledger-frame')
+    const next = 'https://arcaneledger.tools/?mm-pull=' + Date.now()
+    if (!frame) {
+      frame = document.createElement('iframe')
+      frame.id = 'mm-ledger-frame'
+      frame.hidden = true
+      frame.setAttribute('aria-hidden', 'true')
+      frame.src = next
+      document.body.append(frame)
+      return
+    }
+    frame.src = next
+  }
+
+  function waitForCharacter(sheet) {
+    return new Promise((resolve) => {
+      const start = Date.now()
+      let timer = 0
+      const finish = () => {
+        const source = characterForSheet(sheet)
+        if (!source && Date.now() - start < 6000) {
+          return
+        }
+        document.removeEventListener('mm-roster', finish)
+        window.clearInterval(timer)
+        resolve(source || null)
+      }
+      document.addEventListener('mm-roster', finish)
+      timer = window.setInterval(finish, 300)
+      finish()
+    })
   }
 
   function packedGear(row) {
@@ -1154,22 +1189,6 @@
       level: Number(row && row.level) || 1,
       wearing,
       marks,
-    })
-  }
-
-  function waitForRoster() {
-    return new Promise((resolve) => {
-      let settled = false
-      const finish = () => {
-        if (settled) {
-          return
-        }
-        settled = true
-        document.removeEventListener('mm-roster', finish)
-        resolve()
-      }
-      document.addEventListener('mm-roster', finish)
-      window.setTimeout(finish, 700)
     })
   }
 
@@ -1233,11 +1252,18 @@
   function forceSheet(sheet, groupId, rankOverride) {
     setStatus('Updating ' + sheet.name + '…')
     guildSyncKey = ''
+    pullArcaneSave()
     askSkin({ type: 'push' })
-    waitForRoster().then(() => {
-      const source = characterForSheet(sheet)
+    waitForCharacter(sheet).then((source) => {
       if (!source) {
-        setStatus('No Arcane save for ' + sheet.name + ' in this browser. Open Arcane Ledger here, save, then Update again.')
+        const names = localRoster().characters.map((row) => row && row.name).filter(Boolean)
+        if (!localSnapshot()) {
+          setStatus('Install the wiki skin on this page, save ' + sheet.name + ' in Arcane Ledger, then Update again.')
+        } else if (names.length) {
+          setStatus('This browser has ' + names.join(', ') + ', not ' + sheet.name + '.')
+        } else {
+          setStatus('No Arcane save for ' + sheet.name + ' yet. Save it in Arcane Ledger in this browser, then Update again.')
+        }
         return null
       }
       return publishSheetFromSource(sheet, groupId, rankOverride).then(() => refresh()).then(() => {
@@ -3448,6 +3474,7 @@
       })
     }
     const pendingOwn = (new URLSearchParams(location.search).get('own') || '').trim()
+    pullArcaneSave()
     showTab(savedTab())
     const lowInput = root.querySelector('.level-low')
     const highInput = root.querySelector('.level-high')
