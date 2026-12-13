@@ -155,11 +155,12 @@
     #statics.is-levels { grid-template-columns: minmax(0, 1fr); }
     #statics.is-levels .static-side { display: none; }
     #statics.is-guild .static-side-statics { display: none; }
-    .guild-create, .guild-join {
+    .guild-create, .guild-join, .share-add {
       display: flex;
       gap: 8px;
       margin-bottom: 10px;
     }
+    .share-add input { flex: 1 1 16rem; min-width: 0; }
     .guild-list {
       display: flex;
       flex-direction: column;
@@ -939,6 +940,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=194"></script>
+  <script src="statics.js?v=195"></script>
 </body>
 </html>

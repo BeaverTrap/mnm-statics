@@ -1656,6 +1656,132 @@
     askSkin({ type: 'guilds', guilds: next })
   }
 
+  function characterFromShare(text) {
+    let payload = String(text || '').trim()
+    const hash = payload.indexOf('#')
+    if (hash >= 0) {
+      payload = payload.slice(hash + 1)
+    }
+    if (/^2%7e/i.test(payload)) {
+      payload = payload.replace(/%7e/gi, '~')
+    }
+    if (!payload.startsWith('2~')) {
+      return null
+    }
+    const parts = payload.split('~')
+    if (parts.length < 9) {
+      return null
+    }
+    const klass = String(parts[1] || '').trim().toUpperCase()
+    const level = /^\d+$/.test(parts[2]) ? Number(parts[2]) : 0
+    const custom = parts[8] && parts[8].startsWith('@')
+    const nameAt = custom ? 9 : 8
+    if (parts.length <= nameAt) {
+      return null
+    }
+    let name = ''
+    try {
+      name = decodeURIComponent(parts.slice(nameAt).join('~').replace(/-/g, ' ')).trim()
+    } catch {
+      return null
+    }
+    if (!name || name.length > 32 || klass.length < 2 || klass.length > 8 || level < 1 || level > 100) {
+      return null
+    }
+    const wearing = {}
+    const gear = parts[4] ? parts[4].split('.') : []
+    if (gear.length > shareSlots.length) {
+      return null
+    }
+    gear.forEach((entry, index) => {
+      if (!entry) {
+        return
+      }
+      const id = parseInt(entry.split('_')[0], 36)
+      if (Number.isSafeInteger(id) && id > 0) {
+        wearing[shareSlots[index]] = id
+      }
+    })
+    const marks = {}
+    const readMarks = (field, mark) => {
+      if (!field) {
+        return
+      }
+      for (const token of field.split('.')) {
+        const id = parseInt(token, 36)
+        if (Number.isSafeInteger(id) && id > 0) {
+          marks[String(id)] = mark
+        }
+      }
+    }
+    readMarks(parts[5], 'have')
+    readMarks(parts[6], 'want')
+    return { name, class: klass, level, wearing, marks }
+  }
+
+  function shareCharacterId(guildId, name, klass) {
+    const key = guildId + '|' + name.trim().toLowerCase() + '|' + klass
+    let saved = {}
+    try {
+      saved = JSON.parse(localStorage.getItem('mm-share-ids') || '{}')
+    } catch {
+      saved = {}
+    }
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      saved = {}
+    }
+    if (typeof saved[key] === 'string' && saved[key].length >= 4) {
+      return saved[key]
+    }
+    const id = 'share' + crypto.randomUUID().replace(/-/g, '')
+    saved[key] = id
+    localStorage.setItem('mm-share-ids', JSON.stringify(saved))
+    return id
+  }
+
+  function shareAddForm(guild) {
+    const form = document.createElement('form')
+    form.className = 'share-add'
+    const field = document.createElement('input')
+    field.type = 'text'
+    field.placeholder = 'Paste your Arcane share link'
+    field.setAttribute('aria-label', 'Arcane share link')
+    field.autocomplete = 'off'
+    const button = document.createElement('button')
+    button.type = 'submit'
+    button.textContent = 'Add character'
+    form.append(field, button)
+    form.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const parsed = characterFromShare(field.value)
+      if (!parsed) {
+        setStatus('Paste the share link from Arcane Ledger.')
+        return
+      }
+      const existing = guildSheets.find((sheet) => String(sheet.name || '').trim().toLowerCase() === parsed.name.toLowerCase()
+        && String(sheet.class || '').toUpperCase() === parsed.class)
+      const character = {
+        id: existing ? existing.character_id : shareCharacterId(guild.id, parsed.name, parsed.class),
+        name: parsed.name,
+        class: parsed.class,
+        level: parsed.level,
+        wearing: parsed.wearing,
+        marks: parsed.marks,
+      }
+      setStatus('Adding ' + character.name + '…')
+      publishCharacter(guild.id, character, 'Member').then(() => {
+        rememberGuildChar(guild.id, character.id)
+        field.value = ''
+        setStatus(character.name + ' is on this guild.')
+        return refresh()
+      }).catch((error) => {
+        const owned = /owned by someone else/i.test(error.message)
+        setStatus(owned ? character.name + ' was added from another browser.' : error.message)
+      })
+    })
+    return form
+  }
+
   function arcaneSetupNote(tail) {
     const note = document.createElement('p')
     note.className = 'static-note'
@@ -1674,10 +1800,21 @@
   function paintGuildArcane(panel, guild) {
     const block = document.createElement('section')
     block.className = 'guild-arcane'
+    block.append(shareAddForm(guild))
+    const hint = document.createElement('p')
+    hint.className = 'static-note'
+    const ledger = document.createElement('a')
+    ledger.href = 'https://arcaneledger.tools/'
+    ledger.target = '_blank'
+    ledger.rel = 'noreferrer'
+    ledger.textContent = 'Arcane Ledger'
+    const skin = document.createElement('a')
+    skin.href = 'install.html'
+    skin.textContent = 'Wiki skin'
+    hint.append(document.createTextNode('Copy the share link in '), ledger, document.createTextNode('. '), skin, document.createTextNode(' is optional.'))
+    block.append(hint)
     const { characters } = localRoster()
     if (characters.length === 0) {
-      const note = arcaneSetupNote(' once.')
-      block.append(note)
       panel.append(block)
       return
     }
