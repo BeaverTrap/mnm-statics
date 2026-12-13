@@ -868,14 +868,27 @@
     askSkin({ type: 'guilds', guilds: next })
   }
 
+  function arcaneSetupNote(tail) {
+    const note = document.createElement('p')
+    note.className = 'static-note'
+    const skin = document.createElement('a')
+    skin.href = 'https://cdn.jsdelivr.net/gh/BeaverTrap/mnm-statics@main/mnm-wiki-reader.user.js'
+    skin.textContent = 'Install the wiki skin'
+    const ledger = document.createElement('a')
+    ledger.href = 'https://arcaneledger.tools/'
+    ledger.target = '_blank'
+    ledger.rel = 'noreferrer'
+    ledger.textContent = 'open Arcane Ledger'
+    note.append(skin, document.createTextNode(', then '), ledger, document.createTextNode(tail || ' once.'))
+    return note
+  }
+
   function paintGuildArcane(panel, guild) {
     const block = document.createElement('section')
     block.className = 'guild-arcane'
     const { characters } = localRoster()
     if (characters.length === 0) {
-      const note = document.createElement('p')
-      note.className = 'static-note'
-      note.textContent = 'Install the wiki skin, then open Arcane Ledger once.'
+      const note = arcaneSetupNote(' once.')
       block.append(note)
       panel.append(block)
       return
@@ -1680,11 +1693,18 @@
     label.textContent = 'Your characters'
     box.append(label)
     if (characters.length === 0) {
-      const note = document.createElement('p')
-      note.className = 'static-note'
-      note.textContent = localSnapshot()
-        ? 'Open Arcane Ledger in this browser. This page reads that save, including the characters already stored there.'
-        : 'Install the wiki skin, then open Arcane Ledger once. This page reads the save on this computer.'
+      const note = localSnapshot()
+        ? document.createElement('p')
+        : arcaneSetupNote(' once. This page reads the save on this computer.')
+      if (localSnapshot()) {
+        note.className = 'static-note'
+        const ledger = document.createElement('a')
+        ledger.href = 'https://arcaneledger.tools/'
+        ledger.target = '_blank'
+        ledger.rel = 'noreferrer'
+        ledger.textContent = 'Open Arcane Ledger'
+        note.append(ledger, document.createTextNode(' in this browser. This page reads that save, including the characters already stored there.'))
+      }
       box.append(note)
       return
     }
