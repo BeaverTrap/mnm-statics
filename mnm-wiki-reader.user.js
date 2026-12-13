@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.10
+// @version      1.59.11
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -532,6 +532,33 @@
     html.mm-reader #mm-arcane-nav button.mm-on {
       color: #86b6ff !important;
       background: rgba(134, 182, 255, 0.08) !important;
+    }
+    html.mm-reader #mm-chars {
+      display: flex !important;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      margin: 0;
+      padding: 6px 12px 8px;
+      background: #0d1218 !important;
+      border-bottom: 1px solid #2d3644;
+    }
+    html.mm-reader #mm-chars .mm-who {
+      color: #98a1ad !important;
+      font: 11px/1 "IBM Plex Mono", ui-monospace, monospace !important;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    html.mm-reader #mm-chars button {
+      border: 1px solid #2d3644 !important;
+      background: #181e26 !important;
+      color: #e7e0d2 !important;
+    }
+    html.mm-reader #mm-chars button.mm-on {
+      border-color: #86b6ff !important;
+      color: #86b6ff !important;
     }
     #mm-loot {
       position: fixed;
@@ -1572,6 +1599,15 @@
     if (bar.previousElementSibling !== block) {
       block.insertAdjacentElement('afterend', bar)
     }
+    let chars = document.getElementById('mm-chars')
+    if (!chars) {
+      chars = document.createElement('div')
+      chars.id = 'mm-chars'
+    }
+    if (chars.previousElementSibling !== bar) {
+      bar.insertAdjacentElement('afterend', chars)
+    }
+    paintCharBar()
     const stray = bar.querySelector('button[data-mm-loot]')
     if (stray) {
       stray.remove()
@@ -1805,6 +1841,7 @@
     paintCharBar()
     paintHunts()
     paintGrades()
+    paintWearColors()
     if (lootOpen) {
       const open = document.getElementById('mm-loot')
       if (open) {
@@ -1901,12 +1938,18 @@
       box.append(note)
       return
     }
+    const label = document.createElement('span')
+    label.className = 'mm-who'
+    label.textContent = 'Gear for'
+    box.append(label)
     for (const row of characters) {
       const button = document.createElement('button')
       button.type = 'button'
-      button.textContent = `${row.name} · ${row.level}`
+      const named = classLabel[row.class] || row.class || ''
+      button.textContent = named ? `${row.name} · ${named} ${row.level}` : `${row.name} · ${row.level}`
       if (row.id === active) {
         button.classList.add('mm-on')
+        button.setAttribute('aria-current', 'true')
       }
       button.addEventListener('click', () => {
         chooseCharacter(row.id)
@@ -2785,21 +2828,11 @@
   function syncLeveling() {
     if (page.location.pathname !== '/leveling') {
       appliedLeveling = ''
-      const stale = document.getElementById('mm-chars')
-      if (stale) {
-        stale.remove()
-      }
       return
     }
     const controls = findLeveling()
     if (!controls) {
       return
-    }
-    let box = document.getElementById('mm-chars')
-    if (!box) {
-      box = document.createElement('div')
-      box.id = 'mm-chars'
-      controls.bar.insertAdjacentElement('afterend', box)
     }
     paintCharBar()
     watchLeveling(controls)
