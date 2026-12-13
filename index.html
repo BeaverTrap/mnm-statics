@@ -188,6 +188,22 @@
       gap: 8px;
       margin: 0;
     }
+    .perm-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .perm-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #141920;
+      padding: 12px;
+    }
+    .perm-card h2 { margin: 0 0 6px; font-size: 20px; }
+    .perm-card p { margin: 0; color: var(--muted); }
+    .perm-editors { display: grid; gap: 8px; margin: 12px 0; }
+    .perm-editor { display: flex; gap: 12px; align-items: center; }
     .guild-split {
       display: grid;
       grid-template-columns: minmax(0, 1.7fr) minmax(220px, 0.7fr);
@@ -849,6 +865,7 @@
         <button type="button" role="tab" id="tab-guild" data-tab="guild" aria-selected="true" aria-controls="panel-guild">Guild</button>
         <button type="button" role="tab" id="tab-statics" data-tab="statics" aria-selected="false" aria-controls="panel-statics">Statics</button>
         <button type="button" role="tab" id="tab-levels" data-tab="levels" aria-selected="false" aria-controls="panel-levels">Levels</button>
+        <button type="button" role="tab" id="tab-permissions" data-tab="permissions" aria-selected="false" aria-controls="panel-permissions">Permissions</button>
         <div class="site-switch" role="group" aria-label="Sites">
           <a href="https://monstersandmemories.wiki/">wiki</a>
           <span aria-hidden="true">/</span>
@@ -917,9 +934,10 @@
       </section>
       <div class="static-detail" id="panel-statics"></div>
       <section class="guild-panel" id="panel-guild" aria-label="Guild" hidden></section>
+      <section class="guild-panel" id="panel-permissions" aria-label="Permissions" hidden></section>
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=191"></script>
+  <script src="statics.js?v=192"></script>
 </body>
 </html>

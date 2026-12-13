@@ -4,6 +4,7 @@
   const prefsKey = 'mm-static-prefs'
   const secretKey = 'mm-static-secrets'
   const groupKeyName = 'mm-group-keys'
+  const groupRoleName = 'mm-group-roles'
 
   const className = {
     ARC: 'Archer',
@@ -272,6 +273,98 @@
     localStorage.setItem(groupKeyName, JSON.stringify(saved))
   }
 
+  function readGroupRoles() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(groupRoleName) || '{}')
+      return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
+    } catch {
+      return {}
+    }
+  }
+
+  function keepGroupRole(id, role) {
+    const saved = readGroupRoles()
+    saved[id] = role
+    localStorage.setItem(groupRoleName, JSON.stringify(saved))
+  }
+
+  function forgetGroupKey(id) {
+    const saved = readGroupKeys()
+    delete saved[id]
+    localStorage.setItem(groupKeyName, JSON.stringify(saved))
+    const roles = readGroupRoles()
+    delete roles[id]
+    localStorage.setItem(groupRoleName, JSON.stringify(roles))
+  }
+
+  function groupRole(id) {
+    if (!groupKey(id)) {
+      return ''
+    }
+    return readGroupRoles()[id] === 'editor' ? 'editor' : 'owner'
+  }
+
+  function canEditGuild(id) {
+    const role = groupRole(id)
+    return role === 'owner' || role === 'editor'
+  }
+
+  async function checkGroupRole(id) {
+    const key = groupKey(id)
+    if (!id || !key) {
+      return
+    }
+    try {
+      const role = await api('/rest/v1/rpc/group_role', {
+        method: 'POST',
+        headers: roomHeaders(),
+        body: JSON.stringify({ p_static_id: id, p_secret: key }),
+      })
+      if (role === 'owner' || role === 'editor') {
+        keepGroupRole(id, role)
+      } else {
+        forgetGroupKey(id)
+      }
+    } catch {
+      /* Keep the stored key if the role check cannot run. */
+    }
+  }
+
+  let guildEditors = []
+  let shownGrant = ''
+
+  async function loadGuildEditors() {
+    guildEditors = []
+    if (!guildSelected || groupRole(guildSelected) !== 'owner') {
+      return
+    }
+    try {
+      const rows = await api('/rest/v1/rpc/list_group_editors', {
+        method: 'POST',
+        headers: roomHeaders(),
+        body: JSON.stringify({ p_static_id: guildSelected, p_secret: groupKey(guildSelected) }),
+      })
+      guildEditors = Array.isArray(rows) ? rows : []
+    } catch {
+      guildEditors = []
+    }
+  }
+
+  async function acceptOwnership(token) {
+    const secret = crypto.randomUUID()
+    const id = await api('/rest/v1/rpc/accept_group_transfer', {
+      method: 'POST',
+      headers: roomHeaders(),
+      body: JSON.stringify({ p_token: token, p_secret: secret }),
+    })
+    if (typeof id === 'string' && id) {
+      keepGroupKey(id, secret)
+      keepGroupRole(id, 'owner')
+      writeGuildSelected(id)
+    }
+    return id
+  }
+
   function knownSheetIds(groupId) {
     const ids = new Set(publishingIds(groupId))
     for (const id of ownedGuildChars(groupId)) {
@@ -315,6 +408,7 @@
               }),
             })
             keepGroupKey(row.id, ownerSecret)
+            keepGroupRole(row.id, 'owner')
             claimed = true
           } catch {
             /* This sheet is not on that group, or it is already claimed. */
@@ -335,7 +429,8 @@
     const box = document.createElement('div')
     box.className = 'guild-invite'
     const key = groupKey(id)
-    if (key) {
+    const role = groupRole(id)
+    if (role === 'owner') {
       box.append(deleteButton(label, id, kind))
       const copy = document.createElement('button')
       copy.type = 'button'
@@ -347,7 +442,64 @@
           setStatus(key)
         })
       })
-      box.append(copy)
+      const give = document.createElement('button')
+      give.type = 'button'
+      give.textContent = 'Give ownership'
+      give.addEventListener('click', () => {
+        if (!window.confirm('Give ownership of "' + label + '"? The current owner key stops working after the new owner accepts.')) {
+          return
+        }
+        const token = crypto.randomUUID()
+        api('/rest/v1/rpc/start_group_transfer', {
+          method: 'POST',
+          headers: roomHeaders(),
+          body: JSON.stringify({ p_static_id: id, p_secret: key, p_token: token }),
+        }).then(() => {
+          const link = location.origin + location.pathname + '?own=' + encodeURIComponent(token)
+          shownGrant = link
+          return navigator.clipboard.writeText(link).then(() => {
+            setStatus('Ownership link copied.')
+          }).catch(() => {
+            setStatus(link)
+          })
+        }).then(() => refresh()).catch((error) => setStatus(error.message))
+      })
+      const editorName = document.createElement('input')
+      editorName.placeholder = 'Editor name'
+      editorName.maxLength = 32
+      editorName.setAttribute('aria-label', 'Editor name')
+      const addEditor = document.createElement('button')
+      addEditor.type = 'button'
+      addEditor.textContent = 'Add editor'
+      addEditor.addEventListener('click', () => {
+        const editorSecret = crypto.randomUUID()
+        const name = editorName.value.trim() || 'Editor'
+        api('/rest/v1/rpc/add_group_editor', {
+          method: 'POST',
+          headers: roomHeaders(),
+          body: JSON.stringify({
+            p_static_id: id,
+            p_secret: key,
+            p_editor_secret: editorSecret,
+            p_label: name,
+          }),
+        }).then(() => {
+          shownGrant = editorSecret
+          return navigator.clipboard.writeText(editorSecret).then(() => {
+            setStatus('Editor key copied. Send it to ' + name + '.')
+          }).catch(() => {
+            setStatus(editorSecret)
+          })
+        }).then(() => refresh()).catch((error) => setStatus(error.message))
+      })
+      box.append(copy, give, editorName, addEditor)
+      return box
+    }
+    if (role === 'editor') {
+      const note = document.createElement('span')
+      note.className = 'guild-meta'
+      note.textContent = 'Editor'
+      box.append(note)
       return box
     }
     const field = document.createElement('input')
@@ -366,7 +518,25 @@
       keepGroupKey(id, value)
       refresh()
     })
-    box.append(field, use)
+    const code = document.createElement('input')
+    code.placeholder = 'Ownership code'
+    code.autocomplete = 'off'
+    code.setAttribute('aria-label', 'Ownership code')
+    const accept = document.createElement('button')
+    accept.type = 'button'
+    accept.textContent = 'Accept ownership'
+    accept.addEventListener('click', () => {
+      const value = code.value.trim().replace(/^.*[?&]own=/, '')
+      if (value.length < 16) {
+        setStatus('That ownership code is not valid.')
+        return
+      }
+      acceptOwnership(decodeURIComponent(value)).then(() => {
+        setStatus('You own this now.')
+        return refresh()
+      }).catch((error) => setStatus(error.message))
+    })
+    box.append(field, use, code, accept)
     return box
   }
 
@@ -1019,7 +1189,7 @@
     }
     return publishCharacter(groupId, character, rank).then(() => {
       rememberGuildChar(groupId, sheet.character_id)
-      if (rank && groupKey(groupId) && guildRanks.includes(rankOverride)) {
+      if (rank && canEditGuild(groupId) && guildRanks.includes(rankOverride)) {
         return applyOwnerRank(groupId, sheet.character_id, rank).then(() => true)
       }
       return true
@@ -1111,7 +1281,7 @@
       })
       row.append(update)
     }
-    if (mine || groupKey(groupId)) {
+    if (mine || canEditGuild(groupId)) {
       const remove = document.createElement('button')
       remove.type = 'button'
       remove.className = 'static-copy'
@@ -1121,7 +1291,7 @@
           return
         }
         const secrets = []
-        if (groupKey(groupId)) {
+        if (canEditGuild(groupId)) {
           secrets.push(groupKey(groupId))
         }
         if (mine) {
@@ -1326,6 +1496,7 @@
         const row = Array.isArray(created) ? created[0] : created
         if (row && row.id) {
           keepGroupKey(row.id, secret)
+          keepGroupRole(row.id, 'owner')
           writeGuildSelected(row.id)
         }
         return
@@ -1494,7 +1665,7 @@
       guildDraft.rank = rankSelect.value
     })
     rankLabel.append(rankSelect)
-    if (groupKey(guild.id)) {
+    if (canEditGuild(guild.id)) {
       block.append(rankLabel)
     }
     const bar = document.createElement('div')
@@ -1528,7 +1699,7 @@
           next[guild.id] = ranks
           writeGuildPublish(next)
           rememberGuildChar(guild.id, character.id)
-          if (groupKey(guild.id)) {
+          if (canEditGuild(guild.id)) {
             return applyOwnerRank(guild.id, character.id, rank)
           }
           return null
@@ -2407,7 +2578,7 @@
       named.textContent = className[sheet.class] || sheet.class || ''
       const rank = document.createElement('td')
       rank.className = 'guild-rank'
-      if (groupKey(guild.id)) {
+      if (canEditGuild(guild.id)) {
         const pick = document.createElement('select')
         pick.setAttribute('aria-label', sheet.name + ' rank')
         for (const value of guildRanks) {
@@ -2433,7 +2604,96 @@
     table.append(tableHead, body)
     wrap.append(table)
     panel.append(wrap)
+    if (shownGrant) {
+      const grant = document.createElement('p')
+      grant.className = 'static-note'
+      grant.textContent = shownGrant
+      panel.append(grant)
+    }
     paintGuildViews(panel)
+  }
+
+  function paintPermissions() {
+    const panel = document.getElementById('panel-permissions')
+    if (!panel) {
+      return
+    }
+    panel.replaceChildren()
+    const title = document.createElement('h1')
+    title.textContent = 'Permissions'
+    panel.append(title)
+    const guild = guilds.find((row) => row.id === guildSelected)
+    if (guild) {
+      const current = document.createElement('p')
+      current.className = 'static-note'
+      const role = groupRole(guild.id)
+      current.textContent = guild.name + (role === 'owner' ? ' · You are the owner' : role === 'editor' ? ' · You are an editor' : ' · You can view this guild')
+      panel.append(current)
+      panel.append(ownerTools(guild.name, guild.id, 'guild'))
+      if (shownGrant) {
+        const grant = document.createElement('p')
+        grant.className = 'static-note'
+        grant.textContent = shownGrant
+        panel.append(grant)
+      }
+      if (role === 'owner') {
+        const list = document.createElement('div')
+        list.className = 'perm-editors'
+        for (const editor of guildEditors) {
+          const row = document.createElement('div')
+          row.className = 'perm-editor'
+          const name = document.createElement('span')
+          name.textContent = editor.label || 'Editor'
+          const remove = document.createElement('button')
+          remove.type = 'button'
+          remove.textContent = 'Remove'
+          remove.addEventListener('click', () => {
+            api('/rest/v1/rpc/remove_group_editor', {
+              method: 'POST',
+              headers: roomHeaders(),
+              body: JSON.stringify({
+                p_static_id: guild.id,
+                p_secret: groupKey(guild.id),
+                p_editor_id: editor.id,
+              }),
+            }).then(() => {
+              setStatus((editor.label || 'Editor') + ' removed.')
+              return refresh()
+            }).catch((error) => setStatus(error.message))
+          })
+          row.append(name, remove)
+          list.append(row)
+        }
+        if (guildEditors.length === 0) {
+          const empty = document.createElement('p')
+          empty.className = 'static-note'
+          empty.textContent = 'No editors yet.'
+          list.append(empty)
+        }
+        panel.append(list)
+      }
+    }
+    const cards = [
+      ['View', 'Anyone can open the guild, see the roster, and use the invite code to join.'],
+      ['Your character', 'The browser that published a character is the only one that can update it. That person can also remove their own character.'],
+      ['Owner', 'The owner can delete the guild, change ranks, remove any character, give ownership, and add editors. Copy guild key to manage it from another browser.'],
+      ['Editor', 'An editor can change ranks and remove characters. An editor cannot delete the guild, give ownership, or add editors.'],
+      ['Give ownership', 'Give ownership makes a one-time link. The new owner opens it, or pastes the code and presses Accept ownership. The old owner key then stops working.'],
+      ['Add editor', 'Add editor makes an editor key. Send that key to the person who should help. They paste it into Guild key and press Use key. Remove takes that permission back.'],
+    ]
+    const grid = document.createElement('div')
+    grid.className = 'perm-grid'
+    for (const [heading, text] of cards) {
+      const card = document.createElement('article')
+      card.className = 'perm-card'
+      const name = document.createElement('h2')
+      name.textContent = heading
+      const body = document.createElement('p')
+      body.textContent = text
+      card.append(name, body)
+      grid.append(card)
+    }
+    panel.append(grid)
   }
 
   async function loadSheets() {
@@ -2492,6 +2752,7 @@
     const row = Array.isArray(created) ? created[0] : created
     if (row && row.id) {
       keepGroupKey(row.id, secret)
+      keepGroupRole(row.id, 'owner')
       prefs.selected = row.id
       writePrefs(prefs)
     }
@@ -3050,6 +3311,7 @@
     paintList(root)
     paintPeople(root)
     paintLevels(root)
+    paintPermissions()
     if (!guildBusy()) {
       paintGuild()
     }
@@ -3112,6 +3374,9 @@
     if (await claimOwnedGroups()) {
       await loadGroups()
     }
+    await checkGroupRole(guildSelected)
+    await checkGroupRole(prefs.selected)
+    await loadGuildEditors()
     await loadSheets()
     await loadGuildSheets()
     paint(document.getElementById('statics'))
@@ -3125,6 +3390,9 @@
     if (location.hash === '#levels') {
       return 'levels'
     }
+    if (location.hash === '#permissions') {
+      return 'permissions'
+    }
     return 'guild'
   }
 
@@ -3132,29 +3400,33 @@
     const root = document.getElementById('statics')
     const levels = tab === 'levels'
     const guild = tab === 'guild'
+    const permissions = tab === 'permissions'
+    const statics = !levels && !guild && !permissions
     root.classList.toggle('is-levels', levels)
-    root.classList.toggle('is-guild', guild)
-    document.getElementById('tab-statics').setAttribute('aria-selected', !levels && !guild ? 'true' : 'false')
+    root.classList.toggle('is-guild', guild || permissions)
+    document.getElementById('tab-statics').setAttribute('aria-selected', statics ? 'true' : 'false')
     document.getElementById('tab-levels').setAttribute('aria-selected', levels ? 'true' : 'false')
     document.getElementById('tab-guild').setAttribute('aria-selected', guild ? 'true' : 'false')
-    document.querySelector('.static-people').hidden = levels || guild
-    document.getElementById('panel-statics').hidden = levels || guild
+    document.getElementById('tab-permissions').setAttribute('aria-selected', permissions ? 'true' : 'false')
+    document.querySelector('.static-people').hidden = !statics
+    document.getElementById('panel-statics').hidden = !statics
     document.getElementById('panel-levels').hidden = !levels
     document.getElementById('panel-guild').hidden = !guild
+    document.getElementById('panel-permissions').hidden = !permissions
     const staticSide = document.querySelector('.static-side-statics')
     const guildSide = document.querySelector('.static-side-guilds')
     if (staticSide) {
-      staticSide.hidden = guild
+      staticSide.hidden = guild || permissions
     }
     if (guildSide) {
-      guildSide.hidden = !guild
+      guildSide.hidden = !(guild || permissions)
     }
     try {
-      localStorage.setItem('mm-statics-tab', guild ? 'guild' : levels ? 'levels' : 'statics')
+      localStorage.setItem('mm-statics-tab', permissions ? 'permissions' : guild ? 'guild' : levels ? 'levels' : 'statics')
     } catch {
       /* The tab still changes for this visit. */
     }
-    const next = guild ? '#guild' : levels ? '#levels' : '#statics'
+    const next = permissions ? '#permissions' : guild ? '#guild' : levels ? '#levels' : '#statics'
     const keepJoin = guild && new URLSearchParams(location.search).get('join')
     const hashOk = location.hash === next || (guild && location.hash.startsWith('#guild/'))
     if (!hashOk || (location.search && !keepJoin)) {
@@ -3171,10 +3443,11 @@
     for (const button of root.querySelectorAll('.page-tabs button')) {
       button.addEventListener('click', () => {
         const tab = button.dataset.tab
-        showTab(tab === 'levels' || tab === 'guild' ? tab : 'statics')
+        showTab(tab === 'levels' || tab === 'guild' || tab === 'permissions' ? tab : 'statics')
         paint(root)
       })
     }
+    const pendingOwn = (new URLSearchParams(location.search).get('own') || '').trim()
     showTab(savedTab())
     const lowInput = root.querySelector('.level-low')
     const highInput = root.querySelector('.level-high')
@@ -3274,7 +3547,15 @@
       const hash = location.hash.match(/^#guild\/([A-Za-z0-9]+)/)
       return query || (hash ? hash[1].toUpperCase() : '')
     })()
-    refresh().then(() => {
+    const start = pendingOwn
+      ? acceptOwnership(pendingOwn).then(() => {
+        setStatus('You own this now.')
+        showTab('guild')
+      }).catch((error) => {
+        setStatus(error.message)
+      })
+      : Promise.resolve()
+    start.then(() => refresh()).then(() => {
       if (!pendingJoin) {
         return
       }
