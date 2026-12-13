@@ -647,7 +647,37 @@
     return 'https://arcaneledger.tools/share#' + payload
   }
 
-  function sheetActions(character) {
+  function forceSheet(sheet, groupId) {
+    const local = localRoster().characters.find((row) => row && row.id === sheet.character_id)
+    askSkin({ type: 'push' })
+    if (!local) {
+      setStatus('Refreshing ' + sheet.name + '…')
+      refresh().then(() => {
+        setStatus(sheet.name + ' refreshed.')
+      }).catch((error) => setStatus(error.message))
+      return
+    }
+    const rank = guildRanks.includes(sheet.rank) ? sheet.rank : ''
+    setStatus('Updating ' + sheet.name + '…')
+    publishCharacter(groupId, local, rank).then(() => {
+      if (rank) {
+        const next = readGuildPublish()
+        const ranks = next[groupId] && typeof next[groupId] === 'object' ? next[groupId] : {}
+        ranks[local.id] = rank
+        next[groupId] = ranks
+        writeGuildPublish(next)
+        rememberGuildChar(groupId, local.id)
+      }
+      return refresh()
+    }).then(() => {
+      setStatus(sheet.name + ' updated.')
+    }).catch((error) => {
+      const owned = /owned by someone else/i.test(error.message)
+      setStatus(owned ? 'That character was added from another browser.' : error.message)
+    })
+  }
+
+  function sheetActions(character, groupId) {
     const row = document.createElement('div')
     row.className = 'static-actions'
     const open = document.createElement('a')
@@ -667,7 +697,14 @@
         setStatus(href)
       })
     })
-    row.append(open, copy)
+    const update = document.createElement('button')
+    update.type = 'button'
+    update.className = 'static-copy'
+    update.textContent = 'Update'
+    update.addEventListener('click', () => {
+      forceSheet(character, groupId)
+    })
+    row.append(open, copy, update)
     return row
   }
 
@@ -1174,7 +1211,7 @@
       nameLink.rel = 'noreferrer'
       nameLink.textContent = sheet.name
       title.append(nameLink, document.createTextNode(' · ' + named + ' ' + sheet.level + (sheet.rank ? ' · ' + sheet.rank : '')))
-      card.append(title, sheetActions(sheet))
+      card.append(title, sheetActions(sheet, guildSelected))
       const when = whenLabel(sheet.updated_at)
       if (when) {
         const time = document.createElement('p')
@@ -1881,7 +1918,7 @@
       nameLink.rel = 'noreferrer'
       nameLink.textContent = sheet.name
       title.append(nameLink, document.createTextNode(' · ' + named + ' ' + sheet.level))
-      card.append(title, sheetActions(sheet))
+      card.append(title, sheetActions(sheet, prefs.selected))
       const when = whenLabel(sheet.updated_at)
       if (when) {
         const time = document.createElement('p')
