@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.2
+// @version      1.59.3
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -272,6 +272,12 @@
     html.mm-reader .mm-grade.mm-same { color: #98a1ad; }
     html.mm-reader .mm-grade.mm-want { color: #cfa64e; }
     html.mm-reader .mm-grade.mm-have { color: #74c483; }
+    html.mm-reader .mm-guild-need {
+      margin-left: 6px;
+      color: #cfa64e;
+      font: 11px/1 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      white-space: nowrap;
+    }
 
     html.mm-reader,
     html.mm-reader body,
@@ -2619,6 +2625,7 @@
       names: characters.map((row) => row.id).join(','),
       mark: character && itemId ? (character.marks || {})[String(itemId)] || '' : '',
       staticId: staticPrefs().selected,
+      guild: guildWantNames(itemId).join(','),
       box: 6,
     })
     const anchor = gearAnchor() || title
@@ -2740,6 +2747,14 @@
       }
       who.textContent = bits.join(' · ')
       box.append(who)
+    }
+    const guildNeeds = guildWantNames(itemId)
+    if (guildNeeds.length) {
+      const need = document.createElement('div')
+      need.className = 'mm-guild-need'
+      need.textContent = guildNeeds.join(', ')
+      need.title = 'Wanted by ' + guildNeeds.join(', ')
+      box.append(need)
     }
     const marks = document.createElement('div')
     marks.className = 'mm-row'
@@ -3096,15 +3111,17 @@
       const hit = map[gearName(link.textContent)]
       const want = hit ? hit.want.slice().sort((a, b) => a.name.localeCompare(b.name)) : []
       const up = hit ? hit.up.slice().sort((a, b) => b.gain - a.gain || a.name.localeCompare(b.name)) : []
-      const sig = `${want.map((row) => row.name).join('|')}~${up.map((row) => row.name).join('|')}`
+      const guildWant = guildHuntNames(gearName(link.textContent))
+      const sig = `${want.map((row) => row.name).join('|')}~${up.map((row) => row.name).join('|')}~${guildWant.join('|')}`
       if ((row.dataset.mmHunt || '') === sig) {
         continue
       }
       row.dataset.mmHunt = sig
-      row.classList.toggle('mm-hunt', Boolean(sig))
-      row.classList.toggle('mm-hunt-want', want.length > 0)
+      const marked = want.length > 0 || up.length > 0 || guildWant.length > 0
+      row.classList.toggle('mm-hunt', marked)
+      row.classList.toggle('mm-hunt-want', want.length > 0 || guildWant.length > 0)
       let note = row.querySelector(':scope > .mm-hunt-note')
-      if (!sig) {
+      if (!marked) {
         if (note) {
           note.remove()
         }
@@ -3118,6 +3135,12 @@
       note.replaceChildren()
       if (want.length) {
         note.append(huntLine('mm-want', 'Want', want))
+      }
+      if (guildWant.length) {
+        const line = document.createElement('div')
+        line.className = 'mm-want'
+        line.textContent = guildWant.join(', ')
+        note.append(line)
       }
       if (up.length) {
         note.append(huntLine('mm-up', 'Upgrade', up))
@@ -3194,6 +3217,72 @@
       tag.className = `mm-grade ${grade.kind}`
       tag.textContent = grade.text
       tag.title = 'Arcane score versus what this character has equipped'
+    }
+    paintGuildWants()
+  }
+
+  function guildWantNames(itemId) {
+    const people = Array.isArray(page.__mmGuildSheets) ? page.__mmGuildSheets : []
+    const names = []
+    for (const person of people) {
+      if ((person.marks || {})[String(itemId)] === 'want' && person.name && !names.includes(person.name)) {
+        names.push(person.name)
+      }
+    }
+    return names
+  }
+
+  function guildHuntNames(npcName) {
+    const data = readGear()
+    const ids = (data.byNpc || {})[npcName] || []
+    const names = []
+    for (const id of ids) {
+      for (const name of guildWantNames(id)) {
+        if (!names.includes(name)) {
+          names.push(name)
+        }
+      }
+    }
+    return names.map((name) => ({ name })).slice(0, 6).map((row) => row.name)
+  }
+
+  function paintGuildWants() {
+    const data = readGear()
+    const byName = data.byName || {}
+    for (const link of document.querySelectorAll('main a[href^="/items/"]')) {
+      if (link.closest('.iw, #mm-gear, #mm-chat')) {
+        continue
+      }
+      const id = byName[gearName(link.textContent)]
+      const names = id == null ? [] : guildWantNames(id)
+      const sig = names.join(', ')
+      let node = link.nextElementSibling
+      if (node && node.classList && node.classList.contains('mm-grade')) {
+        node = node.nextElementSibling
+      }
+      const has = Boolean(node && node.classList && node.classList.contains('mm-guild-need'))
+      if ((link.dataset.mmNeed || '') === sig && (sig ? has : !has)) {
+        continue
+      }
+      link.dataset.mmNeed = sig
+      if (!sig) {
+        if (has) {
+          node.remove()
+        }
+        continue
+      }
+      if (!has) {
+        node = document.createElement('span')
+        node.className = 'mm-guild-need'
+        const grade = link.nextElementSibling
+        if (grade && grade.classList && grade.classList.contains('mm-grade')) {
+          grade.insertAdjacentElement('afterend', node)
+        } else {
+          link.insertAdjacentElement('afterend', node)
+        }
+      }
+      node.textContent = sig
+      node.title = 'Wanted by ' + sig
     }
   }
 
@@ -3857,6 +3946,7 @@
       return
     }
     refreshStaticCast()
+    refreshGuildNeeds()
     if (GM_getValue('arcane-rev', 0) !== gearCache.rev) {
       syncLeveling()
       syncGear()
@@ -3885,6 +3975,8 @@
     syncGear()
     paintGrades()
     paintWearColors()
+    paintGuildWants()
+    paintHunts()
     paintCharBar()
     if (lootOpen) {
       ensureLoot()
@@ -3984,6 +4076,8 @@ function onStaticCommand(event) {
     saveStaticPrefs(command.prefs)
   } else if (command.type === 'guilds' && command.guilds && typeof command.guilds === 'object') {
     saveGuildPublish(command.guilds)
+  } else if (command.type === 'guild' && typeof command.id === 'string') {
+    GM_setValue('guild-selected', command.id)
   } else if (command.type === 'secret' && typeof command.id === 'string') {
     staticSecret(command.id)
   } else if (command.type === 'view' && typeof command.id === 'string') {
@@ -4119,6 +4213,73 @@ function refreshStaticCast(force) {
       })
     },
     onerror: fail,
+  })
+}
+
+let guildFetchAt = 0
+let guildFetchBusy = false
+let guildFetchFor = ''
+
+function rememberGuildSheets(sheets) {
+  const target = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
+  target.__mmGuildSheets = (Array.isArray(sheets) ? sheets : []).map((row) => ({
+    id: row.character_id,
+    name: row.name,
+    class: row.class,
+    level: row.level,
+    marks: row.marks || {},
+    wearing: row.wearing || {},
+  })).filter((row) => row.name)
+  target.dispatchEvent(new CustomEvent('mm-statics'))
+}
+
+function refreshGuildNeeds(force) {
+  if (guildFetchBusy) {
+    return
+  }
+  const ids = Object.keys(guildPublish()).filter((id) => typeof id === 'string' && id)
+  const selected = GM_getValue('guild-selected', '')
+  if (typeof selected === 'string' && selected && !ids.includes(selected)) {
+    ids.push(selected)
+  }
+  const key = ids.slice().sort().join(',')
+  const now = Date.now()
+  if (!force && guildFetchFor === key && now - guildFetchAt < 20000) {
+    return
+  }
+  if (!ids.length) {
+    guildFetchFor = ''
+    guildFetchAt = Date.now()
+    if (Array.isArray((typeof unsafeWindow === 'undefined' ? window : unsafeWindow).__mmGuildSheets) && (typeof unsafeWindow === 'undefined' ? window : unsafeWindow).__mmGuildSheets.length) {
+      rememberGuildSheets([])
+    }
+    return
+  }
+  guildFetchBusy = true
+  const headers = {
+    apikey: staticRoomKey,
+    Authorization: 'Bearer ' + staticRoomKey,
+  }
+  const filter = ids.map((id) => encodeURIComponent(id)).join(',')
+  GM_xmlhttpRequest({
+    method: 'GET',
+    url: `${staticRoom}/rest/v1/sheets?static_id=in.(${filter})&select=character_id,name,class,level,wearing,marks`,
+    headers,
+    onload(res) {
+      let sheets = []
+      try {
+        sheets = JSON.parse(res.responseText)
+      } catch {
+        sheets = []
+      }
+      guildFetchBusy = false
+      guildFetchAt = Date.now()
+      guildFetchFor = key
+      rememberGuildSheets(Array.isArray(sheets) ? sheets : [])
+    },
+    onerror() {
+      guildFetchBusy = false
+    },
   })
 }
 

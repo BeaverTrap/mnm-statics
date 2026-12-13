@@ -396,6 +396,19 @@
     return box
   }
 
+  function itemStatsText(item) {
+    if (!item) {
+      return ''
+    }
+    if (typeof item.t === 'string' && item.t) {
+      return item.t
+    }
+    if (!item.k || typeof item.k !== 'object') {
+      return ''
+    }
+    return Object.entries(item.k).map(([key, value]) => key + ' ' + (Number(value) > 0 ? '+' : '') + value).join(' ')
+  }
+
   function itemLabel(byId, id) {
     const item = itemOf(byId, id)
     return item && item.n ? item.n : ('Item ' + id)
@@ -413,8 +426,9 @@
     const item = id ? itemOf(byId, id) : null
     if (id) {
       const bits = [itemLabel(byId, id)]
-      if (item && item.t) {
-        bits.push(item.t)
+      const statsText = item ? itemStatsText(item) : ''
+      if (statsText) {
+        bits.push(statsText)
       }
       tile.title = bits.join(' · ')
     }
@@ -433,10 +447,11 @@
     name.className = 'slot-item'
     name.textContent = itemLabel(byId, id)
     tile.append(name)
-    if (item && item.t) {
+    const statsText = item ? itemStatsText(item) : ''
+    if (statsText) {
       const stats = document.createElement('span')
       stats.className = 'slot-stats'
-      stats.textContent = item.t
+      stats.textContent = statsText
       tile.append(stats)
     }
     return tile
@@ -895,6 +910,451 @@
     panel.append(block)
   }
 
+  let guildView = 'characters'
+  let guildItemQuery = ''
+  let guildCatalog = null
+  let guildCatalogWait = null
+  const guildViews = [
+    ['characters', 'Characters'],
+    ['upgrades', 'Upgrades'],
+    ['bis', 'Best in Slot'],
+    ['camps', 'Camps'],
+    ['items', 'Items'],
+  ]
+
+  function loadGuildCatalog() {
+    if (guildCatalog) {
+      return Promise.resolve(guildCatalog)
+    }
+    if (!guildCatalogWait) {
+      guildCatalogWait = fetch('guild-items.json').then((response) => {
+        if (!response.ok) {
+          return {}
+        }
+        return response.json()
+      }).then((json) => {
+        guildCatalog = json && typeof json === 'object' && !Array.isArray(json) ? json : {}
+        return guildCatalog
+      }).catch(() => {
+        guildCatalog = {}
+        return guildCatalog
+      })
+    }
+    return guildCatalogWait
+  }
+
+  function guildById() {
+    return guildCatalog && Object.keys(guildCatalog).length > 0 ? guildCatalog : itemIndex
+  }
+
+  function guildCanWear(item, sheet) {
+    const classes = item && Array.isArray(item.c) ? item.c : null
+    if (!classes || classes.length === 0 || classes.length >= 18) {
+      return true
+    }
+    return classes.includes(sheet.class)
+  }
+
+  function guildLevelOk(item, sheet) {
+    return !item || !item.l || Number(item.l) <= (Number(sheet.level) || 1)
+  }
+
+  function guildPositions(item) {
+    const slots = new Set(item && Array.isArray(item.s) ? item.s : [])
+    const found = []
+    for (const [slot] of sheetSlots) {
+      const base = slot.replace(/\d+$/, '')
+      if (slots.has(slot) || slots.has(base)) {
+        found.push(slot)
+      }
+    }
+    return found
+  }
+
+  function guildUpgrade(id, item, sheet, byId) {
+    if (!item || !guildCanWear(item, sheet) || !guildLevelOk(item, sheet)) {
+      return null
+    }
+    const wearing = sheet.wearing || {}
+    const weights = classWeights[sheet.class] || {}
+    const score = scoreItem(item, weights)
+    let best = null
+    for (const position of guildPositions(item)) {
+      const currentId = wearing[position]
+      if (currentId != null && String(currentId) === String(id)) {
+        continue
+      }
+      const current = currentId != null ? itemOf(byId, currentId) : null
+      const gain = Math.round((score - (current ? scoreItem(current, weights) : 0)) * 100) / 100
+      if (gain > 0 && (!best || gain > best.gain)) {
+        best = { gain, position }
+      }
+    }
+    return best
+  }
+
+  function guildBest(sheet, slot, byId) {
+    const base = slot.replace(/\d+$/, '')
+    const weights = classWeights[sheet.class] || {}
+    let best = null
+    for (const [id, item] of Object.entries(byId)) {
+      if (!item || !guildCanWear(item, sheet) || !guildLevelOk(item, sheet)) {
+        continue
+      }
+      const slots = item.s || []
+      if (!slots.includes(slot) && !slots.includes(base)) {
+        continue
+      }
+      const score = scoreItem(item, weights)
+      if (!best || score > best.score) {
+        best = { id, item, score }
+      }
+    }
+    return best
+  }
+
+  function guildWearers(id) {
+    const names = []
+    for (const sheet of guildSheets) {
+      if (Object.values(sheet.wearing || {}).some((worn) => String(worn) === String(id)) && !names.includes(sheet.name)) {
+        names.push(sheet.name)
+      }
+    }
+    return names
+  }
+
+  function guildMarked(id, mark) {
+    return guildSheets.filter((sheet) => (sheet.marks || {})[String(id)] === mark).map((sheet) => sheet.name)
+  }
+
+  function paintGuildCharacters(panel, byId) {
+    const cast = document.createElement('div')
+    cast.className = 'static-cast'
+    const ordered = [...guildSheets].sort((left, right) => String(left.name || '').localeCompare(String(right.name || '')))
+    for (const sheet of ordered) {
+      const card = document.createElement('article')
+      card.className = 'static-card'
+      card.id = 'guild-char-' + sheet.character_id
+      const title = document.createElement('h2')
+      const named = className[sheet.class] || sheet.class
+      const nameLink = document.createElement('a')
+      nameLink.href = shareUrl(sheet)
+      nameLink.target = '_blank'
+      nameLink.rel = 'noreferrer'
+      nameLink.textContent = sheet.name
+      title.append(nameLink, document.createTextNode(' · ' + named + ' ' + sheet.level + (sheet.rank ? ' · ' + sheet.rank : '')))
+      card.append(title, sheetActions(sheet))
+      const when = whenLabel(sheet.updated_at)
+      if (when) {
+        const time = document.createElement('p')
+        time.className = 'static-when'
+        time.textContent = 'Updated ' + when
+        card.append(time)
+      }
+      card.append(paintDoll(sheet.wearing, byId, sheet.class))
+      const wants = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'want')
+      const haves = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'have')
+      if (wants.length > 0 || haves.length > 0) {
+        const marks = document.createElement('div')
+        marks.className = 'static-marks'
+        if (wants.length > 0) {
+          const wantLabel = document.createElement('p')
+          wantLabel.className = 'static-kicker static-want'
+          wantLabel.textContent = 'Wants'
+          marks.append(wantLabel)
+          const row = document.createElement('div')
+          row.className = 'static-links'
+          for (const [id] of wants) {
+            row.append(itemLink(id, itemLabel(byId, id)))
+          }
+          marks.append(row)
+        }
+        if (haves.length > 0) {
+          const haveLabel = document.createElement('p')
+          haveLabel.className = 'static-kicker static-have'
+          haveLabel.textContent = 'Haves'
+          marks.append(haveLabel)
+          const row = document.createElement('div')
+          row.className = 'static-links'
+          for (const [id] of haves) {
+            row.append(itemLink(id, itemLabel(byId, id)))
+          }
+          marks.append(row)
+        }
+        card.append(marks)
+      }
+      cast.append(card)
+    }
+    panel.append(cast)
+  }
+
+  function paintGuildUpgrades(panel, byId) {
+    for (const sheet of guildSheets) {
+      const block = document.createElement('section')
+      block.className = 'guild-bis'
+      const title = document.createElement('h2')
+      title.textContent = sheet.name
+      block.append(title)
+      const rows = []
+      for (const [id, item] of Object.entries(byId)) {
+        const hit = guildUpgrade(id, item, sheet, byId)
+        if (hit) {
+          rows.push({ id, item, gain: hit.gain, position: hit.position })
+        }
+      }
+      rows.sort((left, right) => right.gain - left.gain || String(left.item.n || '').localeCompare(String(right.item.n || '')))
+      for (const row of rows.slice(0, 12)) {
+        const line = document.createElement('p')
+        line.className = 'guild-line'
+        line.append(itemLink(row.id, itemLabel(byId, row.id)))
+        line.append(document.createTextNode(' · ' + row.position + ' · +' + row.gain))
+        const wants = guildMarked(row.id, 'want')
+        if (wants.length) {
+          const who = document.createElement('span')
+          who.className = 'guild-want'
+          who.textContent = ' · ' + wants.join(', ')
+          line.append(who)
+        }
+        block.append(line)
+      }
+      if (rows.length === 0) {
+        const empty = document.createElement('p')
+        empty.className = 'static-note'
+        empty.textContent = 'No upgrades for the gear on this sheet.'
+        block.append(empty)
+      }
+      panel.append(block)
+    }
+  }
+
+  function paintGuildBis(panel, byId) {
+    const slots = []
+    for (const [slot, label] of sheetSlots) {
+      const base = slot.replace(/\d+$/, '')
+      if (!slots.some((row) => row.base === base)) {
+        slots.push({ base, label })
+      }
+    }
+    for (const sheet of guildSheets) {
+      const block = document.createElement('section')
+      block.className = 'guild-bis'
+      const title = document.createElement('h2')
+      title.textContent = sheet.name + ' · ' + (className[sheet.class] || sheet.class) + ' ' + sheet.level
+      block.append(title)
+      const wrap = document.createElement('div')
+      wrap.className = 'guild-table-wrap'
+      const table = document.createElement('table')
+      table.className = 'guild-table'
+      const tableHead = document.createElement('thead')
+      const headRow = document.createElement('tr')
+      for (const label of ['Slot', 'Best', 'Score', '']) {
+        const cell = document.createElement('th')
+        cell.textContent = label
+        headRow.append(cell)
+      }
+      tableHead.append(headRow)
+      const body = document.createElement('tbody')
+      for (const slot of slots) {
+        const best = guildBest(sheet, slot.base, byId)
+        if (!best) {
+          continue
+        }
+        const row = document.createElement('tr')
+        const name = document.createElement('td')
+        name.textContent = slot.label
+        const item = document.createElement('td')
+        item.append(itemLink(best.id, itemLabel(byId, best.id)))
+        const score = document.createElement('td')
+        score.textContent = String(best.score)
+        const state = document.createElement('td')
+        const worn = Object.values(sheet.wearing || {}).some((id) => String(id) === String(best.id))
+        const mark = (sheet.marks || {})[String(best.id)]
+        if (worn) {
+          state.textContent = 'Worn'
+        } else if (mark === 'have') {
+          state.textContent = 'Have'
+          state.className = 'static-have'
+        } else if (mark === 'want') {
+          state.textContent = 'Want'
+          state.className = 'static-want'
+        } else {
+          const holders = guildWearers(best.id)
+          state.textContent = holders.length ? holders.join(', ') : ''
+        }
+        row.append(name, item, score, state)
+        body.append(row)
+      }
+      table.append(tableHead, body)
+      wrap.append(table)
+      block.append(wrap)
+      panel.append(block)
+    }
+  }
+
+  function paintGuildCamps(panel, byId) {
+    const rows = new Map()
+    for (const sheet of guildSheets) {
+      for (const [id, mark] of Object.entries(sheet.marks || {})) {
+        if (mark !== 'want') {
+          continue
+        }
+        const item = itemOf(byId, id)
+        const drops = item && Array.isArray(item.z) ? item.z : []
+        for (const drop of drops) {
+          if (!drop || !drop[0]) {
+            continue
+          }
+          const key = drop[0] + '|' + (drop[1] || '')
+          let row = rows.get(key)
+          if (!row) {
+            row = { npc: drop[0], zone: drop[1] || '', who: new Map(), items: new Map() }
+            rows.set(key, row)
+          }
+          row.who.set(sheet.name, true)
+          const label = itemLabel(byId, id)
+          const wanters = row.items.get(label) || []
+          if (!wanters.includes(sheet.name)) {
+            wanters.push(sheet.name)
+          }
+          row.items.set(label, wanters)
+        }
+      }
+    }
+    const camps = [...rows.values()].sort((left, right) => (right.who.size - left.who.size) || left.npc.localeCompare(right.npc))
+    if (camps.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'static-note'
+      empty.textContent = 'No wanted drops with a known camp yet.'
+      panel.append(empty)
+      return
+    }
+    for (const camp of camps) {
+      const line = document.createElement('p')
+      line.className = 'guild-line'
+      const where = camp.zone ? (camp.npc + ' · ' + camp.zone) : camp.npc
+      const bits = [...camp.items.entries()].map(([label, who]) => label + ' (' + who.join(', ') + ')')
+      line.textContent = where + ' — ' + bits.join(', ')
+      panel.append(line)
+    }
+  }
+
+  function guildItemRows(byId) {
+    const query = guildItemQuery.trim().toLowerCase()
+    const ids = new Set()
+    if (!query) {
+      for (const sheet of guildSheets) {
+        for (const id of Object.values(sheet.wearing || {})) {
+          ids.add(String(id))
+        }
+        for (const id of Object.keys(sheet.marks || {})) {
+          ids.add(String(id))
+        }
+      }
+    } else {
+      for (const [id, item] of Object.entries(byId)) {
+        if (item && item.n && item.n.toLowerCase().includes(query)) {
+          ids.add(String(id))
+        }
+        if (ids.size >= 40) {
+          break
+        }
+      }
+    }
+    return [...ids].map((id) => ({ id, name: itemLabel(byId, id) })).sort((left, right) => left.name.localeCompare(right.name))
+  }
+
+  function paintGuildItems(panel, byId) {
+    const find = document.createElement('input')
+    find.className = 'guild-find'
+    find.type = 'search'
+    find.placeholder = 'Find an item'
+    find.setAttribute('aria-label', 'Find an item')
+    find.value = guildItemQuery
+    const list = document.createElement('div')
+    list.className = 'guild-item-list'
+    const draw = () => {
+      list.replaceChildren()
+      for (const row of guildItemRows(byId)) {
+        const line = document.createElement('p')
+        line.className = 'guild-line'
+        line.append(itemLink(row.id, row.name))
+        const wants = guildMarked(row.id, 'want')
+        const haves = guildMarked(row.id, 'have')
+        const worn = guildWearers(row.id)
+        if (wants.length) {
+          const bit = document.createElement('span')
+          bit.className = 'guild-want'
+          bit.textContent = ' · Want ' + wants.join(', ')
+          line.append(bit)
+        }
+        if (haves.length) {
+          const bit = document.createElement('span')
+          bit.className = 'static-have'
+          bit.textContent = ' · Have ' + haves.join(', ')
+          line.append(bit)
+        }
+        if (worn.length) {
+          line.append(document.createTextNode(' · Worn ' + worn.join(', ')))
+        }
+        list.append(line)
+      }
+    }
+    find.addEventListener('input', () => {
+      guildItemQuery = find.value
+      draw()
+    })
+    panel.append(find, list)
+    draw()
+  }
+
+  function paintGuildViews(panel) {
+    if (!guildCatalog) {
+      loadGuildCatalog().then(() => {
+        if (!guildBusy()) {
+          paintGuild()
+        }
+      })
+    }
+    const byId = guildById()
+    const bar = document.createElement('div')
+    bar.className = 'guild-views'
+    bar.setAttribute('role', 'tablist')
+    bar.setAttribute('aria-label', 'Guild')
+    for (const [id, label] of guildViews) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = label
+      button.setAttribute('aria-pressed', guildView === id ? 'true' : 'false')
+      button.addEventListener('click', () => {
+        guildView = id
+        paintGuild()
+      })
+      bar.append(button)
+    }
+    panel.append(bar)
+    switch (guildView) {
+      case 'characters':
+        paintGuildCharacters(panel, byId)
+        break
+      case 'upgrades':
+        paintGuildUpgrades(panel, byId)
+        break
+      case 'bis':
+        paintGuildBis(panel, byId)
+        break
+      case 'camps':
+        paintGuildCamps(panel, byId)
+        break
+      case 'items':
+        paintGuildItems(panel, byId)
+        break
+      default: {
+        const unknown = guildView
+        throw new Error('Unknown guild view ' + unknown)
+      }
+    }
+  }
+
   function paintGuild() {
     paintGuildList()
     const panel = document.getElementById('panel-guild')
@@ -903,6 +1363,9 @@
     }
     panel.replaceChildren()
     const guild = guilds.find((row) => row.id === guildSelected)
+    if (guild) {
+      askSkin({ type: 'guild', id: guild.id })
+    }
     const head = document.createElement('div')
     head.className = 'guild-head'
     const title = document.createElement('h1')
@@ -978,7 +1441,16 @@
       const row = document.createElement('tr')
       row.classList.toggle('is-member', sheet.rank === 'Member')
       const name = document.createElement('td')
+      name.className = 'guild-open'
       name.textContent = sheet.name
+      name.addEventListener('click', () => {
+        guildView = 'characters'
+        paintGuild()
+        const card = document.getElementById('guild-char-' + sheet.character_id)
+        if (card) {
+          card.scrollIntoView({ block: 'start' })
+        }
+      })
       const level = document.createElement('td')
       level.textContent = String(sheet.level)
       const named = document.createElement('td')
@@ -992,6 +1464,7 @@
     table.append(tableHead, body)
     wrap.append(table)
     panel.append(wrap)
+    paintGuildViews(panel)
   }
 
   async function loadSheets() {
