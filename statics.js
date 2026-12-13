@@ -647,26 +647,45 @@
     return 'https://arcaneledger.tools/share#' + payload
   }
 
+  function characterForSheet(sheet) {
+    const people = localRoster().characters.filter((row) => row && row.name)
+    const byId = people.find((row) => row.id === sheet.character_id)
+    if (byId) {
+      return byId
+    }
+    const name = String(sheet.name || '').trim().toLowerCase()
+    return people.find((row) => String(row.name || '').trim().toLowerCase() === name && (!sheet.class || row.class === sheet.class))
+      || people.find((row) => String(row.name || '').trim().toLowerCase() === name)
+      || null
+  }
+
   function forceSheet(sheet, groupId) {
-    const local = localRoster().characters.find((row) => row && row.id === sheet.character_id)
+    setStatus('Updating ' + sheet.name + '…')
     askSkin({ type: 'push' })
-    if (!local) {
-      setStatus('Refreshing ' + sheet.name + '…')
+    const source = characterForSheet(sheet)
+    if (!source) {
       refresh().then(() => {
-        setStatus(sheet.name + ' refreshed.')
+        setStatus('No Arcane save for ' + sheet.name + ' in this browser. Open Arcane Ledger here, save, then Update again.')
       }).catch((error) => setStatus(error.message))
       return
     }
     const rank = guildRanks.includes(sheet.rank) ? sheet.rank : ''
-    setStatus('Updating ' + sheet.name + '…')
-    publishCharacter(groupId, local, rank).then(() => {
+    const character = {
+      id: sheet.character_id,
+      name: source.name,
+      class: source.class,
+      level: source.level,
+      wearing: source.wearing || {},
+      marks: source.marks || {},
+    }
+    publishCharacter(groupId, character, rank).then(() => {
       if (rank) {
         const next = readGuildPublish()
         const ranks = next[groupId] && typeof next[groupId] === 'object' ? next[groupId] : {}
-        ranks[local.id] = rank
+        ranks[sheet.character_id] = rank
         next[groupId] = ranks
         writeGuildPublish(next)
-        rememberGuildChar(groupId, local.id)
+        rememberGuildChar(groupId, sheet.character_id)
       }
       return refresh()
     }).then(() => {

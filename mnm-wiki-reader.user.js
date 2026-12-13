@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.4
+// @version      1.59.5
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -4584,6 +4584,8 @@ function watchLedger() {
     }
   }
 
+  let publishingSave = false
+
   function publishCharacters() {
     let raw = ''
     try {
@@ -4618,6 +4620,37 @@ function watchLedger() {
     bump()
     pushStaticSheets()
   }
+
+  function flushSave() {
+    if (publishingSave) {
+      return
+    }
+    publishingSave = true
+    try {
+      lastRaw = ''
+      publishCharacters()
+    } finally {
+      publishingSave = false
+    }
+  }
+
+  const nativeSet = Storage.prototype.setItem
+  Storage.prototype.setItem = function (key, value) {
+    nativeSet.call(this, key, value)
+    if (this === page.localStorage && key === 'arcane-ledger-v2') {
+      flushSave()
+    }
+  }
+  page.addEventListener('storage', (event) => {
+    if (event.key === 'arcane-ledger-v2') {
+      flushSave()
+    }
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushSave()
+    }
+  })
 
   applyQueue()
   publishCharacters()
