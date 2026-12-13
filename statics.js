@@ -326,6 +326,78 @@
     return Math.round(total * 100) / 100
   }
 
+  function formatRating(score) {
+    const text = (Math.round(score * 100) / 100).toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+    return text === '-0' ? '0' : text
+  }
+
+  const slotBest = new Map()
+  let slotBestStamp = ''
+
+  function bestSlotScore(classCode, level, slot, byId) {
+    const stamp = classCode + ':' + (guildCatalog ? 'catalog' : 'index')
+    if (slotBestStamp !== stamp) {
+      slotBest.clear()
+      slotBestStamp = stamp
+    }
+    const key = classCode + ':' + level + ':' + slot
+    if (slotBest.has(key)) {
+      return slotBest.get(key)
+    }
+    const sheet = { class: classCode, level }
+    const weights = classWeights[classCode] || {}
+    const base = String(slot).replace(/\d+$/, '')
+    let best = 0
+    for (const item of Object.values(byId)) {
+      if (!item || !guildCanWear(item, sheet) || !guildLevelOk(item, sheet)) {
+        continue
+      }
+      const slots = item.s || []
+      if (!slots.includes(slot) && !slots.includes(base)) {
+        continue
+      }
+      const score = scoreItem(item, weights)
+      if (score > best) {
+        best = score
+      }
+    }
+    slotBest.set(key, best)
+    return best
+  }
+
+  function gearBand(score, best) {
+    if (!(best > 0)) {
+      return score > 0 ? 'mid' : 'low'
+    }
+    const ratio = score / best
+    if (ratio >= 0.85) {
+      return 'top'
+    }
+    if (ratio >= 0.55) {
+      return 'good'
+    }
+    if (ratio >= 0.3) {
+      return 'mid'
+    }
+    return 'low'
+  }
+
+  function gearRating(item, classCode, level, byId) {
+    const weights = classWeights[classCode] || {}
+    const score = item ? scoreItem(item, weights) : 0
+    const positions = item ? guildPositions(item) : []
+    let best = 0
+    for (const slot of positions) {
+      best = Math.max(best, bestSlotScore(classCode, level, slot, byId))
+    }
+    return {
+      score,
+      best,
+      band: gearBand(score, best),
+      text: formatRating(score),
+    }
+  }
+
   function wornTotals(wearing, byId, weights) {
     const sums = {}
     let total = 0
@@ -414,7 +486,7 @@
     return item && item.n ? item.n : ('Item ' + id)
   }
 
-  function slotTile(slot, label, wearing, byId) {
+  function slotTile(slot, label, wearing, byId, classCode, level) {
     const id = wearing[slot]
     const tile = document.createElement(id ? 'a' : 'div')
     tile.className = id ? 'slot-tile filled' : 'slot-tile'
@@ -454,10 +526,20 @@
       stats.textContent = statsText
       tile.append(stats)
     }
+    if (item && classCode) {
+      const rating = gearRating(item, classCode, level, byId)
+      tile.classList.add('gear-' + rating.band)
+      const rate = document.createElement('span')
+      rate.className = 'slot-rate'
+      rate.textContent = rating.text
+      const share = rating.best > 0 ? Math.round((rating.score / rating.best) * 100) : 0
+      rate.title = share ? ('Gear rating ' + rating.text + ', ' + share + '% of the best ' + label.toLowerCase()) : ('Gear rating ' + rating.text)
+      tile.append(rate)
+    }
     return tile
   }
 
-  function paintDoll(wearing, byId, classCode) {
+  function paintDoll(wearing, byId, classCode, level) {
     const worn = wearing || {}
     const doll = document.createElement('div')
     doll.className = 'doll'
@@ -467,7 +549,7 @@
     const belts = document.createElement('div')
     belts.className = 'belts'
     for (const [slot, label] of sheetSlots) {
-      const tile = slotTile(slot, label, worn, byId)
+      const tile = slotTile(slot, label, worn, byId, classCode, Number(level) || 1)
       tile.classList.add('pos-' + slot)
       if (weaponSlots.has(slot)) {
         weapons.append(tile)
@@ -492,7 +574,7 @@
 
   const markOpen = new Set()
 
-  function markList(owner, kind, label, entries, byId) {
+  function markList(owner, kind, label, entries, byId, sheet) {
     const details = document.createElement('details')
     details.className = 'mark-fold static-' + kind
     const key = owner + ':' + kind
@@ -511,7 +593,16 @@
     const rows = entries.map(([id]) => ({ id, name: itemLabel(byId, id) }))
     rows.sort((left, right) => left.name.localeCompare(right.name))
     for (const row of rows) {
-      list.append(itemLink(row.id, row.name))
+      const link = itemLink(row.id, row.name)
+      if (sheet) {
+        const rating = gearRating(itemOf(byId, row.id), sheet.class, Number(sheet.level) || 1, byId)
+        link.classList.add('gear-' + rating.band)
+        const rate = document.createElement('span')
+        rate.className = 'slot-rate'
+        rate.textContent = ' ' + rating.text
+        link.append(rate)
+      }
+      list.append(link)
     }
     details.append(summary, list)
     return details
@@ -1091,17 +1182,17 @@
         time.textContent = 'Updated ' + when
         card.append(time)
       }
-      card.append(paintDoll(sheet.wearing, byId, sheet.class))
+      card.append(paintDoll(sheet.wearing, byId, sheet.class, sheet.level))
       const wants = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'want')
       const haves = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'have')
       if (wants.length > 0 || haves.length > 0) {
         const marks = document.createElement('div')
         marks.className = 'static-marks'
         if (wants.length > 0) {
-          marks.append(markList(sheet.character_id, 'want', 'Wants', wants, byId))
+          marks.append(markList(sheet.character_id, 'want', 'Wants', wants, byId, sheet))
         }
         if (haves.length > 0) {
-          marks.append(markList(sheet.character_id, 'have', 'Haves', haves, byId))
+          marks.append(markList(sheet.character_id, 'have', 'Haves', haves, byId, sheet))
         }
         card.append(marks)
       }
@@ -1798,17 +1889,17 @@
         time.textContent = 'Updated ' + when
         card.append(time)
       }
-      card.append(paintDoll(sheet.wearing, byId, sheet.class))
+      card.append(paintDoll(sheet.wearing, byId, sheet.class, sheet.level))
       const wants = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'want')
       const haves = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'have')
       if (wants.length > 0 || haves.length > 0) {
         const marks = document.createElement('div')
         marks.className = 'static-marks'
         if (wants.length > 0) {
-          marks.append(markList(sheet.character_id, 'want', 'Wants', wants, byId))
+          marks.append(markList(sheet.character_id, 'want', 'Wants', wants, byId, sheet))
         }
         if (haves.length > 0) {
-          marks.append(markList(sheet.character_id, 'have', 'Haves', haves, byId))
+          marks.append(markList(sheet.character_id, 'have', 'Haves', haves, byId, sheet))
         }
         card.append(marks)
       }
@@ -2103,7 +2194,15 @@
       panel.append(note)
       return
     }
-    const { byId } = localRoster()
+    if (!guildCatalog) {
+      loadGuildCatalog().then(() => {
+        const current = document.getElementById('statics')
+        if (current && !guildBusy()) {
+          paint(current)
+        }
+      })
+    }
+    const byId = guildById()
     paintSheets(panel, byId)
     paintCamps(panel, byId)
     const node = document.querySelector('.static-status')

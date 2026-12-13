@@ -620,7 +620,21 @@
       color: var(--text);
       background: var(--card);
     }
-    .slot-tile.filled:hover { border-color: var(--want); text-decoration: none; }
+    .slot-tile.filled:hover { text-decoration: none; }
+    .slot-tile.gear-top { border-color: #74c483; }
+    .slot-tile.gear-good { border-color: #86b6ff; }
+    .slot-tile.gear-mid { border-color: #cfa64e; }
+    .slot-tile.gear-low { border-color: #e07a6e; }
+    .slot-rate {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .gear-top, .slot-tile.gear-top .slot-rate { color: #74c483; }
+    .gear-good, .slot-tile.gear-good .slot-rate { color: #86b6ff; }
+    .gear-mid, .slot-tile.gear-mid .slot-rate { color: #cfa64e; }
+    .gear-low, .slot-tile.gear-low .slot-rate { color: #e07a6e; }
     .slot-label {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-size: 9px;
@@ -678,8 +692,10 @@
       margin: 0 0 8px;
       padding: 0 0 4px 4px;
     }
-    .mark-fold.static-want .mark-list a { color: var(--want); }
-    .mark-fold.static-have .mark-list a { color: var(--have); }
+    .mark-fold .mark-list a.gear-top { color: #74c483; }
+    .mark-fold .mark-list a.gear-good { color: #86b6ff; }
+    .mark-fold .mark-list a.gear-mid { color: #cfa64e; }
+    .mark-fold .mark-list a.gear-low { color: #e07a6e; }
     .static-status {
       position: fixed;
       left: 296px;
@@ -777,6 +793,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=179"></script>
+  <script src="statics.js?v=180"></script>
 </body>
 </html>
