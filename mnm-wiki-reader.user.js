@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.5
+// @version      1.59.6
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -10,8 +10,8 @@
 // @match        https://beavertrap.github.io/mnm-statics/*
 // @exclude      https://beavertrap.github.io/mnm-statics/*.js
 // @exclude      https://raw.githubusercontent.com/*
-// @downloadURL  https://cdn.jsdelivr.net/gh/BeaverTrap/mnm-statics@main/mnm-wiki-reader.user.js
-// @updateURL    https://cdn.jsdelivr.net/gh/BeaverTrap/mnm-statics@main/mnm-wiki-reader.user.js
+// @downloadURL  https://raw.githubusercontent.com/BeaverTrap/mnm-statics/main/mnm-wiki-reader.user.js
+// @updateURL    https://raw.githubusercontent.com/BeaverTrap/mnm-statics/main/mnm-wiki-reader.user.js
 // @run-at       document-start
 // @grant        GM_getValue
 // @grant        GM_setValue

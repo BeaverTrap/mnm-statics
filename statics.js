@@ -1019,7 +1019,7 @@
     const note = document.createElement('p')
     note.className = 'static-note'
     const skin = document.createElement('a')
-    skin.href = 'https://cdn.jsdelivr.net/gh/BeaverTrap/mnm-statics@main/mnm-wiki-reader.user.js'
+    skin.href = 'https://raw.githubusercontent.com/BeaverTrap/mnm-statics/main/mnm-wiki-reader.user.js'
     skin.textContent = 'Install the wiki skin'
     const ledger = document.createElement('a')
     ledger.href = 'https://arcaneledger.tools/'
