@@ -648,9 +648,10 @@
         "legs weapons weapons weapons weapons weapons feet";
       font-family: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
     }
-    .doll .weapons { grid-area: weapons; display: grid; gap: 0.5rem; grid-template-columns: repeat(4, calc((100% - 2rem) / 5)); justify-content: center; }
+    .doll .weapons { grid-area: weapons; display: grid; gap: 0.5rem; grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .doll .belts { grid-area: belts; display: grid; gap: 0.5rem; grid-template-columns: repeat(3, calc((100% - 2rem) / 5)); justify-content: center; }
     .doll .weapons .slot-tile, .doll .belts .slot-tile { grid-area: auto; }
+    .doll .weapons .slot-tile.is-twohand { grid-column: span 2; }
     .doll-core {
       grid-column: 2 / 7;
       grid-row: 2 / 6;
@@ -877,7 +878,7 @@
     </header>
     <aside class="static-side">
       <div class="static-side-statics">
-        <a class="static-install" href="https://raw.githubusercontent.com/BeaverTrap/mnm-statics/main/mnm-wiki-reader.user.js">Install wiki skin</a>
+        <a class="static-install" href="install.html">Install wiki skin</a>
         <p class="static-side-links"><a href="https://arcaneledger.tools/" target="_blank" rel="noreferrer">Open Arcane Ledger</a></p>
         <form class="static-create">
           <input name="name" aria-label="New static" placeholder="New static" maxlength="48" required>
@@ -938,6 +939,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=193"></script>
+  <script src="statics.js?v=194"></script>
 </body>
 </html>

@@ -897,6 +897,8 @@
 
   function paintDoll(wearing, byId, classCode, level) {
     const worn = wearing || {}
+    const primaryItem = itemOf(byId, worn.primary)
+    const twoHand = Boolean(primaryItem && primaryItem.h)
     const doll = document.createElement('div')
     doll.className = 'doll'
     doll.append(statBox(worn, byId, classCode))
@@ -905,8 +907,14 @@
     const belts = document.createElement('div')
     belts.className = 'belts'
     for (const [slot, label] of sheetSlots) {
-      const tile = slotTile(slot, label, worn, byId, classCode, Number(level) || 1)
+      if (slot === 'secondary' && twoHand) {
+        continue
+      }
+      const tile = slotTile(slot, twoHand && slot === 'primary' ? 'Two-hand' : label, worn, byId, classCode, Number(level) || 1)
       tile.classList.add('pos-' + slot)
+      if (twoHand && slot === 'primary') {
+        tile.classList.add('is-twohand')
+      }
       if (weaponSlots.has(slot)) {
         weapons.append(tile)
       } else if (beltSlots.has(slot)) {
@@ -1652,7 +1660,7 @@
     const note = document.createElement('p')
     note.className = 'static-note'
     const skin = document.createElement('a')
-    skin.href = 'https://raw.githubusercontent.com/BeaverTrap/mnm-statics/main/mnm-wiki-reader.user.js'
+    skin.href = 'install.html'
     skin.textContent = 'Install the wiki skin'
     const ledger = document.createElement('a')
     ledger.href = 'https://arcaneledger.tools/'
