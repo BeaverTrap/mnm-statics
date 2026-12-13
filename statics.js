@@ -654,6 +654,40 @@
     guildSheets = Array.isArray(rows) ? rows : []
   }
 
+  async function deleteGroup(id) {
+    await api('/rest/v1/rpc/delete_group', {
+      method: 'POST',
+      headers: roomHeaders(),
+      body: JSON.stringify({ p_static_id: id }),
+    })
+  }
+
+  function deleteButton(label, id, kind) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'static-delete'
+    button.textContent = 'Delete'
+    button.addEventListener('click', () => {
+      if (!window.confirm('Delete ' + kind + ' "' + label + '"?')) {
+        return
+      }
+      setStatus('Deleting ' + label + '…')
+      deleteGroup(id).then(() => {
+        if (kind === 'guild' && guildSelected === id) {
+          writeGuildSelected('')
+          guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+        }
+        if (kind === 'static' && prefs.selected === id) {
+          prefs.selected = ''
+          writePrefs(prefs)
+        }
+        setStatus(label + ' deleted.')
+        return refresh()
+      }).catch((error) => setStatus(error.message))
+    })
+    return button
+  }
+
   async function createGuild(name) {
     let lastError = null
     for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -777,6 +811,9 @@
     const title = document.createElement('h1')
     title.textContent = guild ? guild.name : 'Guild'
     panel.append(title)
+    if (guild) {
+      panel.append(deleteButton(guild.name, guild.id, 'guild'))
+    }
     if (!guild) {
       const note = document.createElement('p')
       note.className = 'static-note'
@@ -1660,6 +1697,9 @@
     const title = document.createElement('h1')
     title.textContent = group ? group.name : 'Statics'
     panel.append(title)
+    if (group) {
+      panel.append(deleteButton(group.name, group.id, 'static'))
+    }
     if (!group) {
       const note = document.createElement('p')
       note.className = 'static-note'
