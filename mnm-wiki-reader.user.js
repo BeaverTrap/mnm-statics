@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.9
+// @version      1.59.10
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -4090,13 +4090,17 @@ function onStaticCommand(event) {
   } else if (command.type === 'view' && typeof command.id === 'string') {
     saveStaticView(command.id)
   } else if (command.type === 'watch' && command.watch && typeof command.watch === 'object' && !Array.isArray(command.watch)) {
+    const previous = JSON.stringify(GM_getValue('guild-watch', {}))
+    const next = JSON.stringify(command.watch)
+    if (previous === next) {
+      return
+    }
     GM_setValue('guild-watch', command.watch)
     pushGuildWatch()
   } else if (command.type === 'push') {
     ensureArcaneFrame(true)
     pushStaticSheets()
   }
-  staticSnap = ''
   publishStaticSnapshot()
 }
 

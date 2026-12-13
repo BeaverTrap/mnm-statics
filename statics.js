@@ -2877,6 +2877,9 @@
     }
   }
 
+  let painting = false
+  let guildAsked = ''
+
   function paintGuild() {
     paintGuildList()
     const panel = document.getElementById('panel-guild')
@@ -2885,7 +2888,8 @@
     }
     panel.replaceChildren()
     const guild = guilds.find((row) => row.id === guildSelected)
-    if (guild) {
+    if (guild && guildAsked !== guild.id) {
+      guildAsked = guild.id
       askSkin({ type: 'guild', id: guild.id })
     }
     const head = document.createElement('div')
@@ -3710,6 +3714,18 @@
   }
 
   function paint(root) {
+    if (painting) {
+      return
+    }
+    painting = true
+    try {
+      paintNow(root)
+    } finally {
+      painting = false
+    }
+  }
+
+  function paintNow(root) {
     paintList(root)
     paintPeople(root)
     paintLevels(root)
