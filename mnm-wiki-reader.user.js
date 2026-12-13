@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.1
+// @version      1.59.2
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -3954,6 +3954,7 @@ function publishStaticSnapshot() {
     active: GM_getValue('arcane-active', '') || '',
     view: staticView(),
     prefs: staticPrefs(),
+    guilds: guildPublish(),
     secrets: secrets && typeof secrets === 'object' ? secrets : {},
   }
   if (!Array.isArray(snap.characters)) {
@@ -3981,6 +3982,8 @@ function onStaticCommand(event) {
   }
   if (command.type === 'prefs' && command.prefs && typeof command.prefs === 'object') {
     saveStaticPrefs(command.prefs)
+  } else if (command.type === 'guilds' && command.guilds && typeof command.guilds === 'object') {
+    saveGuildPublish(command.guilds)
   } else if (command.type === 'secret' && typeof command.id === 'string') {
     staticSecret(command.id)
   } else if (command.type === 'view' && typeof command.id === 'string') {
@@ -4014,6 +4017,15 @@ function saveStaticView(id) {
   if (typeof id === 'string' && id) {
     GM_setValue('arcane-view', id)
   }
+}
+
+function guildPublish() {
+  const saved = GM_getValue('guild-publish', {})
+  return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
+}
+
+function saveGuildPublish(guilds) {
+  GM_setValue('guild-publish', guilds && typeof guilds === 'object' && !Array.isArray(guilds) ? guilds : {})
 }
 
 function staticSecret(id) {
@@ -4124,11 +4136,23 @@ function pushStaticSheets() {
     for (const id of ids) {
       const character = characters.find((row) => row && row.id === id)
       if (character && character.name && character.class) {
-        jobs.push([groupId, character])
+        jobs.push([groupId, character, ''])
       }
     }
   }
-  for (const [groupId, character] of jobs) {
+  const guilds = guildPublish()
+  for (const [groupId, ranks] of Object.entries(guilds)) {
+    if (!ranks || typeof ranks !== 'object' || Array.isArray(ranks)) {
+      continue
+    }
+    for (const [id, rank] of Object.entries(ranks)) {
+      const character = characters.find((row) => row && row.id === id)
+      if (character && character.name && character.class) {
+        jobs.push([groupId, character, rank])
+      }
+    }
+  }
+  for (const [groupId, character, rank] of jobs) {
     const wearing = {}
     for (const [slot, id] of Object.entries(character.wearing || {})) {
       const num = Number(id)
@@ -4159,6 +4183,7 @@ function pushStaticSheets() {
         p_wearing: wearing,
         p_marks: marks,
         p_secret: staticSecret(character.id),
+        p_rank: rank === 'Leader' || rank === 'Officer' || rank === 'Member' ? rank : '',
       }),
       onload() {},
       onerror() {},

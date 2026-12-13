@@ -801,6 +801,109 @@
     }
   }
 
+  function readGuildPublish() {
+    const snap = localSnapshot()
+    if (snap && snap.guilds && typeof snap.guilds === 'object' && !Array.isArray(snap.guilds)) {
+      return snap.guilds
+    }
+    try {
+      const stored = JSON.parse(localStorage.getItem('mm-guild-publish') || '{}')
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        return stored
+      }
+    } catch {
+      /* keep an empty map */
+    }
+    return {}
+  }
+
+  function writeGuildPublish(next) {
+    try {
+      localStorage.setItem('mm-guild-publish', JSON.stringify(next))
+    } catch {
+      /* The skin copy can still remember it. */
+    }
+    askSkin({ type: 'guilds', guilds: next })
+  }
+
+  function paintGuildArcane(panel, guild) {
+    const block = document.createElement('section')
+    block.className = 'guild-arcane'
+    const label = document.createElement('p')
+    label.className = 'static-kicker'
+    label.textContent = 'Your Arcane characters'
+    block.append(label)
+    const { characters } = localRoster()
+    if (characters.length === 0) {
+      const note = document.createElement('p')
+      note.className = 'static-note'
+      note.textContent = localSnapshot()
+        ? 'Open Arcane Ledger in this browser. This page reads that save.'
+        : 'Install the wiki skin, then open Arcane Ledger once. This page reads that save and publishes the worn gear and the have/want marks.'
+      block.append(note)
+      panel.append(block)
+      return
+    }
+    const rankLabel = document.createElement('label')
+    rankLabel.textContent = 'Rank'
+    const rankSelect = document.createElement('select')
+    rankSelect.name = 'rank'
+    for (const rank of guildRanks) {
+      const option = document.createElement('option')
+      option.value = rank
+      option.textContent = rank
+      rankSelect.append(option)
+    }
+    const saved = readGuildPublish()[guild.id] || {}
+    const active = viewId(characters)
+    const currentRank = saved[active]
+    rankSelect.value = guildRanks.includes(currentRank) ? currentRank : (guildRanks.includes(guildDraft.rank) ? guildDraft.rank : 'Member')
+    rankSelect.addEventListener('change', () => {
+      guildDraft.rank = rankSelect.value
+    })
+    rankLabel.append(rankSelect)
+    block.append(rankLabel)
+    const bar = document.createElement('div')
+    bar.className = 'static-bar'
+    const published = readGuildPublish()[guild.id] || {}
+    for (const character of characters) {
+      const on = Boolean(published[character.id]) || guildSheets.some((sheet) => sheet.character_id === character.id)
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = on ? 'static-char static-on' : 'static-char'
+      const named = className[character.class] || character.class || ''
+      button.textContent = (on ? 'Update ' : 'Publish ') + character.name + (named ? (' · ' + named + ' ' + character.level) : '')
+      button.addEventListener('click', () => {
+        const rank = rankSelect.value
+        if (!guildRanks.includes(rank)) {
+          setStatus('Pick a rank.')
+          return
+        }
+        guildDraft.rank = rank
+        setStatus('Publishing ' + character.name + '…')
+        publishCharacter(guild.id, character, rank).then(() => {
+          const next = readGuildPublish()
+          const ranks = next[guild.id] && typeof next[guild.id] === 'object' ? next[guild.id] : {}
+          ranks[character.id] = rank
+          next[guild.id] = ranks
+          writeGuildPublish(next)
+          rememberGuildChar(guild.id, character.id)
+          setStatus(character.name + ' is on this guild.')
+          return refresh()
+        }).catch((error) => {
+          const owned = /owned by someone else/i.test(error.message)
+          setStatus(owned ? 'That character was added from another browser.' : error.message)
+        })
+      })
+      bar.append(button)
+    }
+    const note = document.createElement('p')
+    note.className = 'static-note'
+    note.textContent = 'Publishing copies the worn gear and the have/want marks from Arcane. A later Arcane save updates this guild.'
+    block.append(bar, note)
+    panel.append(block)
+  }
+
   function paintGuild() {
     paintGuildList()
     const panel = document.getElementById('panel-guild')
@@ -855,166 +958,9 @@
     invite.append(copyCode, copyLink)
     const hint = document.createElement('p')
     hint.className = 'static-note'
-    hint.textContent = 'Send the code. Anyone who joins can add a character.'
+    hint.textContent = 'Send the code. Anyone who joins publishes a character from their Arcane Ledger.'
     panel.append(kicker, code, invite, hint)
-
-    const form = document.createElement('form')
-    form.className = 'guild-form'
-    const nameLabel = document.createElement('label')
-    nameLabel.textContent = 'Character'
-    const nameInput = document.createElement('input')
-    nameInput.name = 'name'
-    nameInput.maxLength = 32
-    nameInput.required = true
-    nameInput.value = guildDraft.name
-    nameLabel.append(nameInput)
-
-    const classLabel = document.createElement('label')
-    classLabel.textContent = 'Class'
-    const classSelect = document.createElement('select')
-    classSelect.name = 'class'
-    classSelect.required = true
-    const blank = document.createElement('option')
-    blank.value = ''
-    blank.textContent = 'Class'
-    classSelect.append(blank)
-    for (const [codeKey, label] of Object.entries(className).sort((left, right) => left[1].localeCompare(right[1]))) {
-      const option = document.createElement('option')
-      option.value = codeKey
-      option.textContent = label
-      classSelect.append(option)
-    }
-    classSelect.value = guildDraft.class
-    classLabel.append(classSelect)
-
-    const levelLabel = document.createElement('label')
-    levelLabel.textContent = 'Level'
-    const levelInput = document.createElement('input')
-    levelInput.name = 'level'
-    levelInput.type = 'number'
-    levelInput.min = '1'
-    levelInput.max = '60'
-    levelInput.step = '1'
-    levelInput.required = true
-    levelInput.value = guildDraft.level
-    levelLabel.append(levelInput)
-
-    const rankLabel = document.createElement('label')
-    rankLabel.textContent = 'Rank'
-    const rankSelect = document.createElement('select')
-    rankSelect.name = 'rank'
-    rankSelect.required = true
-    for (const rank of guildRanks) {
-      const option = document.createElement('option')
-      option.value = rank
-      option.textContent = rank
-      rankSelect.append(option)
-    }
-    rankSelect.value = guildRanks.includes(guildDraft.rank) ? guildDraft.rank : 'Member'
-    rankLabel.append(rankSelect)
-
-    const needsLabel = document.createElement('label')
-    needsLabel.textContent = 'Needs, one item per line'
-    const needsInput = document.createElement('textarea')
-    needsInput.name = 'needs'
-    needsInput.value = guildDraft.needs
-    needsLabel.append(needsInput)
-
-    const rememberDraft = () => {
-      guildDraft = {
-        name: nameInput.value,
-        class: classSelect.value,
-        level: levelInput.value,
-        rank: rankSelect.value,
-        needs: needsInput.value,
-        editing: guildDraft.editing,
-      }
-    }
-    nameInput.addEventListener('input', rememberDraft)
-    classSelect.addEventListener('change', rememberDraft)
-    levelInput.addEventListener('input', rememberDraft)
-    rankSelect.addEventListener('change', rememberDraft)
-    needsInput.addEventListener('input', rememberDraft)
-
-    const actions = document.createElement('div')
-    actions.className = 'guild-form-actions'
-    const save = document.createElement('button')
-    save.type = 'submit'
-    save.textContent = guildDraft.editing ? 'Save character' : 'Add character'
-    actions.append(save)
-    if (guildDraft.editing) {
-      const cancel = document.createElement('button')
-      cancel.type = 'button'
-      cancel.textContent = 'Cancel'
-      cancel.addEventListener('click', () => {
-        guildDraft = { name: '', class: '', level: '', rank: 'Member', needs: '', editing: '' }
-        paintGuild()
-      })
-      actions.append(cancel)
-    }
-    form.append(nameLabel, classLabel, levelLabel, rankLabel, needsLabel, actions)
-    form.addEventListener('submit', (event) => {
-      event.preventDefault()
-      rememberDraft()
-      const name = guildDraft.name.trim()
-      const level = Math.trunc(Number(guildDraft.level))
-      if (name.length < 2) {
-        setStatus('Use at least 2 characters for the name.')
-        return
-      }
-      if (!guildDraft.class) {
-        setStatus('Pick a class.')
-        return
-      }
-      if (!(level >= 1 && level <= 60)) {
-        setStatus('Level needs to be from 1 to 60.')
-        return
-      }
-      if (!guildRanks.includes(guildDraft.rank)) {
-        setStatus('Pick a rank.')
-        return
-      }
-      const guildId = guild.id
-      const editing = guildDraft.editing
-      setStatus(editing ? 'Saving ' + name + '…' : 'Adding ' + name + '…')
-      loadItems().then(() => {
-        const marks = {}
-        for (const line of needLines(guildDraft.needs)) {
-          const key = needKey(line)
-          if (key) {
-            marks[key] = 'want'
-          }
-        }
-        const characterId = editing || crypto.randomUUID()
-        return api('/rest/v1/rpc/publish_sheet', {
-          method: 'POST',
-          headers: roomHeaders(),
-          body: JSON.stringify({
-            p_static_id: guildId,
-            p_character_id: characterId,
-            p_name: name,
-            p_class: guildDraft.class,
-            p_level: level,
-            p_wearing: {},
-            p_marks: marks,
-            p_secret: secretFor(characterId),
-            p_rank: guildDraft.rank,
-          }),
-        }).then(() => {
-          rememberGuildChar(guildId, characterId)
-          guildDraft = { name: '', class: '', level: '', rank: 'Member', needs: '', editing: '' }
-          if (document.activeElement && typeof document.activeElement.blur === 'function') {
-            document.activeElement.blur()
-          }
-          setStatus(name + ' is on this guild.')
-          return refresh()
-        })
-      }).catch((error) => {
-        const owned = /owned by someone else/i.test(error.message)
-        setStatus(owned ? 'That character was added from another browser.' : error.message)
-      })
-    })
-    panel.append(form)
+    paintGuildArcane(panel, guild)
 
     const needsBlock = document.createElement('section')
     needsBlock.className = 'guild-needs'
@@ -1060,7 +1006,6 @@
       panel.append(empty)
       return
     }
-    const owned = new Set(ownedGuildChars(guild.id))
     const wrap = document.createElement('div')
     wrap.className = 'guild-table-wrap'
     const table = document.createElement('table')
@@ -1099,28 +1044,6 @@
       const wanted = sheetNeeds(sheet)
       need.textContent = wanted.length ? wanted.join(', ') : ''
       needs.append(need)
-      if (owned.has(sheet.character_id)) {
-        const edit = document.createElement('button')
-        edit.type = 'button'
-        edit.className = 'static-copy'
-        edit.textContent = 'Edit'
-        edit.addEventListener('click', () => {
-          guildDraft = {
-            name: sheet.name || '',
-            class: sheet.class || '',
-            level: String(sheet.level || ''),
-            rank: guildRanks.includes(sheet.rank) ? sheet.rank : 'Member',
-            needs: wanted.join('\n'),
-            editing: sheet.character_id,
-          }
-          paintGuild()
-          const field = document.querySelector('#panel-guild input[name="name"]')
-          if (field) {
-            field.focus()
-          }
-        })
-        needs.append(edit)
-      }
       row.append(name, level, named, rank, needs)
       body.append(row)
     }
@@ -1188,7 +1111,7 @@
     }
   }
 
-  async function publishCharacter(groupId, character) {
+  async function publishCharacter(groupId, character, rank) {
     const wearing = {}
     for (const [slot, id] of Object.entries(character.wearing || {})) {
       const num = Number(id)
@@ -1214,6 +1137,7 @@
         p_wearing: wearing,
         p_marks: marks,
         p_secret: secretFor(character.id),
+        p_rank: guildRanks.includes(rank) ? rank : '',
       }),
     })
   }

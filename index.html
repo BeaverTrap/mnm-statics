@@ -179,6 +179,27 @@
       gap: 8px;
       margin: 0 0 18px;
     }
+    .guild-arcane { margin: 0 0 22px; max-width: 640px; }
+    .guild-arcane label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 220px;
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .guild-arcane select {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 10px;
+      font: 600 13px/1.3 Georgia, "Palatino Linotype", serif;
+    }
     .guild-form {
       display: grid;
       gap: 8px;
@@ -684,6 +705,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=173"></script>
+  <script src="statics.js?v=174"></script>
 </body>
 </html>
