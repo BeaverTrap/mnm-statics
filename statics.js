@@ -1257,22 +1257,57 @@
     })
   }
 
+  function updateSheetFromShare(sheet, groupId, text) {
+    const parsed = characterFromShare(text)
+    if (!parsed) {
+      setStatus('Copy ' + sheet.name + "'s share link in Arcane Ledger, then press Update.")
+      return Promise.resolve()
+    }
+    if (parsed.name.toLowerCase() !== String(sheet.name || '').trim().toLowerCase()) {
+      setStatus('That share link is ' + parsed.name + ', not ' + sheet.name + '.')
+      return Promise.resolve()
+    }
+    return publishCharacter(groupId, {
+      id: sheet.character_id,
+      name: parsed.name,
+      class: parsed.class,
+      level: parsed.level,
+      wearing: parsed.wearing,
+      marks: parsed.marks,
+    }, guildRanks.includes(sheet.rank) ? sheet.rank : '').then(() => refresh()).then(() => {
+      setStatus(sheet.name + ' updated.')
+    })
+  }
+
+  function updateSheetFromCopiedShare(sheet, groupId) {
+    const field = document.querySelector('.share-add input')
+    if (field && characterFromShare(field.value)) {
+      return updateSheetFromShare(sheet, groupId, field.value)
+    }
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      setStatus('Copy ' + sheet.name + "'s share link in Arcane Ledger, then press Update.")
+      return Promise.resolve()
+    }
+    return navigator.clipboard.readText().then((text) => updateSheetFromShare(sheet, groupId, text)).catch(() => {
+      setStatus('Copy ' + sheet.name + "'s share link in Arcane Ledger, then press Update.")
+    })
+  }
+
   function forceSheet(sheet, groupId, rankOverride) {
     setStatus('Updating ' + sheet.name + '…')
     guildSyncKey = ''
+    if (!localSnapshot() && localRoster().characters.length === 0) {
+      updateSheetFromCopiedShare(sheet, groupId).catch((error) => {
+        const owned = /owned by someone else/i.test(error.message)
+        setStatus(owned ? 'That character was added from another browser.' : error.message)
+      })
+      return
+    }
     pullArcaneSave()
     askSkin({ type: 'push' })
     waitForCharacter(sheet).then((source) => {
       if (!source) {
-        const names = localRoster().characters.map((row) => row && row.name).filter(Boolean)
-        if (!localSnapshot()) {
-          setStatus('Install the wiki skin on this page, save ' + sheet.name + ' in Arcane Ledger, then Update again.')
-        } else if (names.length) {
-          setStatus('This browser has ' + names.join(', ') + ', not ' + sheet.name + '.')
-        } else {
-          setStatus('No Arcane save for ' + sheet.name + ' yet. Save it in Arcane Ledger in this browser, then Update again.')
-        }
-        return null
+        return updateSheetFromCopiedShare(sheet, groupId)
       }
       return publishSheetFromSource(sheet, groupId, rankOverride).then(() => refresh()).then(() => {
         setStatus(sheet.name + ' updated.')
@@ -1468,6 +1503,7 @@
   async function loadGuildSheets() {
     if (!guildSelected) {
       guildSheets = []
+      guildSheetsReady = false
       return
     }
     const rows = await api(
@@ -1476,6 +1512,7 @@
       { headers: roomHeaders() },
     )
     guildSheets = Array.isArray(rows) ? rows : []
+    guildSheetsReady = true
   }
 
   async function deleteGroup(id) {
@@ -1662,8 +1699,20 @@
     if (hash >= 0) {
       payload = payload.slice(hash + 1)
     }
+    const marked = payload.indexOf('share=')
+    if (marked >= 0 && !payload.startsWith('2~') && !payload.startsWith('eyJ')) {
+      payload = payload.slice(marked + 6)
+      try {
+        payload = decodeURIComponent(payload)
+      } catch {
+        return null
+      }
+    }
     if (/^2%7e/i.test(payload)) {
       payload = payload.replace(/%7e/gi, '~')
+    }
+    if (payload.startsWith('eyJ')) {
+      return characterFromShareV1(payload)
     }
     if (!payload.startsWith('2~')) {
       return null
@@ -1685,7 +1734,8 @@
     } catch {
       return null
     }
-    if (!name || name.length > 32 || klass.length < 2 || klass.length > 8 || level < 1 || level > 100) {
+    name = name.slice(0, 32)
+    if (!name || klass.length < 2 || klass.length > 8 || level < 1 || level > 100) {
       return null
     }
     const wearing = {}
@@ -1719,6 +1769,42 @@
     return { name, class: klass, level, wearing, marks }
   }
 
+  function characterFromShareV1(payload) {
+    try {
+      const padded = payload.replace(/-/g, '+').replace(/_/g, '/')
+      const data = JSON.parse(atob(padded))
+      const name = String(data && data.n || '').trim().slice(0, 32)
+      const klass = String(data && data.c || '').trim().toUpperCase()
+      const level = Number(data && data.l) || 0
+      if (!name || klass.length < 2 || klass.length > 8 || level < 1 || level > 100) {
+        return null
+      }
+      const wearing = {}
+      for (const [slot, id] of Object.entries((data && data.e) || {})) {
+        const num = Number(id)
+        if (slot && Number.isSafeInteger(num) && num > 0) {
+          wearing[slot] = num
+        }
+      }
+      const marks = {}
+      for (const id of Array.isArray(data.h) ? data.h : []) {
+        const num = Number(id)
+        if (Number.isSafeInteger(num) && num > 0) {
+          marks[String(num)] = 'have'
+        }
+      }
+      for (const id of Array.isArray(data.t) ? data.t : []) {
+        const num = Number(id)
+        if (Number.isSafeInteger(num) && num > 0) {
+          marks[String(num)] = 'want'
+        }
+      }
+      return { name, class: klass, level, wearing, marks }
+    } catch {
+      return null
+    }
+  }
+
   function shareCharacterId(guildId, name, klass) {
     const key = guildId + '|' + name.trim().toLowerCase() + '|' + klass
     let saved = {}
@@ -1739,6 +1825,124 @@
     return id
   }
 
+  let shareApplying = false
+  let lastShareText = ''
+  let guildSheetsReady = false
+
+  function sheetMatchesShare(sheet, parsed) {
+    const sameName = String(sheet.name || '').trim().toLowerCase() === parsed.name.toLowerCase()
+    const sameClass = String(sheet.class || '').toUpperCase() === parsed.class
+    return sameName && sameClass
+  }
+
+  function shareAlreadyCurrent(sheet, parsed) {
+    return packedGear(sheet) === packedGear(parsed)
+  }
+
+  function applyShareLink(text, quiet) {
+    const parsed = characterFromShare(text)
+    if (!parsed) {
+      if (!quiet) {
+        setStatus('That is not an Arcane share link.')
+      }
+      return Promise.resolve(false)
+    }
+    if (!guildSelected || !guildSheetsReady) {
+      if (!quiet) {
+        setStatus('Open a guild first.')
+      }
+      return Promise.resolve(false)
+    }
+    const stamp = guildSelected + '|' + parsed.name + '|' + packedGear(parsed)
+    if (quiet && stamp === lastShareText) {
+      return Promise.resolve(false)
+    }
+    if (shareApplying) {
+      return Promise.resolve(false)
+    }
+    const existing = guildSheets.find((sheet) => sheetMatchesShare(sheet, parsed))
+    if (existing && shareAlreadyCurrent(existing, parsed)) {
+      lastShareText = stamp
+      if (!quiet) {
+        setStatus(parsed.name + ' is already up to date.')
+      }
+      return Promise.resolve(false)
+    }
+    if (existing && secretCandidates(existing.character_id).length === 0) {
+      lastShareText = stamp
+      if (!quiet) {
+        setStatus(parsed.name + ' was added from another browser.')
+      }
+      return Promise.resolve(false)
+    }
+    const character = {
+      id: existing ? existing.character_id : shareCharacterId(guildSelected, parsed.name, parsed.class),
+      name: parsed.name,
+      class: parsed.class,
+      level: parsed.level,
+      wearing: parsed.wearing,
+      marks: parsed.marks,
+    }
+    shareApplying = true
+    if (!quiet) {
+      setStatus((existing ? 'Updating ' : 'Adding ') + character.name + '…')
+    }
+    return publishCharacter(guildSelected, character, 'Member').then(() => {
+      rememberGuildChar(guildSelected, character.id)
+      lastShareText = stamp
+      const field = document.querySelector('.share-add input')
+      if (field) {
+        field.value = ''
+      }
+      setStatus(character.name + (existing ? ' updated.' : ' is on this guild.'))
+      return refresh()
+    }).then(() => true).catch((error) => {
+      const owned = /owned by someone else/i.test(error.message)
+      setStatus(owned ? character.name + ' was added from another browser.' : error.message)
+      return false
+    }).finally(() => {
+      shareApplying = false
+    })
+  }
+
+  function shareFromLocation() {
+    const query = new URLSearchParams(location.search).get('share')
+    if (query) {
+      return query
+    }
+    const hash = location.hash || ''
+    const marked = hash.indexOf('share=')
+    if (marked >= 0) {
+      try {
+        return decodeURIComponent(hash.slice(marked + 6))
+      } catch {
+        return ''
+      }
+    }
+    return ''
+  }
+
+  function applyShareFromPage() {
+    const text = shareFromLocation()
+    if (!text) {
+      return Promise.resolve()
+    }
+    return applyShareLink(text, true)
+  }
+
+  function pullShareFromClipboard() {
+    const panel = document.getElementById('panel-guild')
+    if (!panel || panel.hidden || !navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      return Promise.resolve()
+    }
+    return navigator.clipboard.readText().then((text) => {
+      if (!characterFromShare(text)) {
+        return null
+      }
+      return applyShareLink(text, true)
+    }).catch(() => null)
+  }
+
   function shareAddForm(guild) {
     const form = document.createElement('form')
     form.className = 'share-add'
@@ -1749,35 +1953,11 @@
     field.autocomplete = 'off'
     const button = document.createElement('button')
     button.type = 'submit'
-    button.textContent = 'Add character'
+    button.textContent = 'Add or update'
     form.append(field, button)
     form.addEventListener('submit', (event) => {
       event.preventDefault()
-      const parsed = characterFromShare(field.value)
-      if (!parsed) {
-        setStatus('Paste the share link from Arcane Ledger.')
-        return
-      }
-      const existing = guildSheets.find((sheet) => String(sheet.name || '').trim().toLowerCase() === parsed.name.toLowerCase()
-        && String(sheet.class || '').toUpperCase() === parsed.class)
-      const character = {
-        id: existing ? existing.character_id : shareCharacterId(guild.id, parsed.name, parsed.class),
-        name: parsed.name,
-        class: parsed.class,
-        level: parsed.level,
-        wearing: parsed.wearing,
-        marks: parsed.marks,
-      }
-      setStatus('Adding ' + character.name + '…')
-      publishCharacter(guild.id, character, 'Member').then(() => {
-        rememberGuildChar(guild.id, character.id)
-        field.value = ''
-        setStatus(character.name + ' is on this guild.')
-        return refresh()
-      }).catch((error) => {
-        const owned = /owned by someone else/i.test(error.message)
-        setStatus(owned ? character.name + ' was added from another browser.' : error.message)
-      })
+      applyShareLink(field.value, false)
     })
     return form
   }
@@ -1811,7 +1991,7 @@
     const skin = document.createElement('a')
     skin.href = 'install.html'
     skin.textContent = 'Wiki skin'
-    hint.append(document.createTextNode('Copy the share link in '), ledger, document.createTextNode('. '), skin, document.createTextNode(' is optional.'))
+    hint.append(document.createTextNode('Copy the share link in '), ledger, document.createTextNode(', then come back here. '), skin, document.createTextNode(' is optional.'))
     block.append(hint)
     const { characters } = localRoster()
     if (characters.length === 0) {
@@ -3551,6 +3731,7 @@
     await loadSheets()
     await loadGuildSheets()
     paint(document.getElementById('statics'))
+    await applyShareFromPage()
     await syncGuildFromRoster()
   }
 
@@ -3712,7 +3893,22 @@
         return
       }
       askSkin({ type: 'refresh' })
-      refresh().catch((error) => setStatus(error.message))
+      refresh().then(() => pullShareFromClipboard()).catch((error) => setStatus(error.message))
+    })
+    window.addEventListener('focus', () => {
+      pullShareFromClipboard()
+    })
+    document.addEventListener('paste', (event) => {
+      const text = event.clipboardData ? event.clipboardData.getData('text') : ''
+      if (!characterFromShare(text)) {
+        return
+      }
+      const panel = document.getElementById('panel-guild')
+      if (!panel || panel.hidden) {
+        return
+      }
+      event.preventDefault()
+      applyShareLink(text, false)
     })
     const pendingJoin = (() => {
       const query = (new URLSearchParams(location.search).get('join') || '').trim().toUpperCase()
