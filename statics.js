@@ -503,6 +503,21 @@
     return box
   }
 
+  function sheetGearScore(sheet, byId) {
+    const level = Number(sheet.level) || 1
+    const totals = wornTotals(sheet.wearing, byId, classWeights[sheet.class] || {})
+    let best = 0
+    for (const [slot] of sheetSlots) {
+      best += bestSlotScore(sheet.class, level, slot, byId)
+    }
+    return {
+      score: totals.score,
+      best,
+      band: gearBand(totals.score, best),
+      text: formatRating(totals.score),
+    }
+  }
+
   function itemStatsText(item) {
     if (!item) {
       return ''
@@ -608,6 +623,7 @@
   ]
 
   const markOpen = new Set()
+  const sheetOpen = new Set()
 
   function markList(owner, kind, label, entries, byId, sheet) {
     const details = document.createElement('details')
@@ -650,6 +666,122 @@
     link.rel = 'noreferrer'
     link.textContent = label
     return link
+  }
+
+  function wikiSlug(name) {
+    return String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      .replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  }
+
+  function wikiHref(kind, name) {
+    return 'https://monstersandmemories.wiki/' + kind + '/' + wikiSlug(name)
+  }
+
+  function outsideLink(href, text) {
+    const link = document.createElement('a')
+    link.href = href
+    link.target = '_blank'
+    link.rel = 'noreferrer'
+    link.className = 'arc-act'
+    link.textContent = text
+    link.addEventListener('click', (event) => {
+      event.stopPropagation()
+    })
+    return link
+  }
+
+  function atlasTries(npc, zone) {
+    const npcSlug = wikiSlug(npc)
+    const zoneSlug = wikiSlug(zone)
+    const ids = []
+    if (npcSlug) {
+      ids.push('npc-' + npcSlug)
+    }
+    if (npcSlug && zoneSlug) {
+      ids.push('npc-' + npcSlug + '-' + zoneSlug)
+    }
+    return ids.map((id) => ({
+      href: 'https://www.mnmatlas.com/?find=' + encodeURIComponent(id),
+      image: 'https://www.mnmatlas.com/mini/' + encodeURIComponent(id) + '.webp',
+    }))
+  }
+
+  function itemDrops(item) {
+    const drops = item && Array.isArray(item.z) ? item.z : []
+    return drops.filter((row) => row && row[0]).map((row) => ({ npc: row[0], zone: row[1] || '' }))
+  }
+
+  function mapSpot(npc, zone) {
+    const tries = atlasTries(npc, zone)
+    if (tries.length === 0) {
+      return null
+    }
+    const link = document.createElement('a')
+    link.className = 'arc-map'
+    link.target = '_blank'
+    link.rel = 'noreferrer'
+    link.title = 'Open in MnM Atlas'
+    const img = document.createElement('img')
+    img.alt = npc + ' on the map'
+    img.loading = 'lazy'
+    let index = 0
+    const showNext = () => {
+      const attempt = tries[index]
+      index += 1
+      if (!attempt) {
+        link.remove()
+        return
+      }
+      link.href = attempt.href
+      img.src = attempt.image
+    }
+    img.addEventListener('error', showNext)
+    link.append(img)
+    showNext()
+    return link
+  }
+
+  function dropCard(drop) {
+    const card = document.createElement('article')
+    card.className = 'arc-mob'
+    const map = mapSpot(drop.npc, drop.zone)
+    if (map) {
+      card.append(map)
+    }
+    const info = document.createElement('div')
+    const title = document.createElement('div')
+    title.className = 'arc-mob-title'
+    title.append(outsideLink(wikiHref('npcs', drop.npc), drop.npc))
+    if (drop.zone) {
+      title.append(document.createTextNode(' · '))
+      title.append(outsideLink(wikiHref('zones', drop.zone), drop.zone))
+    }
+    const acts = document.createElement('div')
+    acts.className = 'arc-acts'
+    acts.append(outsideLink(wikiHref('npcs', drop.npc), 'Wiki'))
+    const atlas = atlasTries(drop.npc, drop.zone)[0]
+    if (atlas) {
+      acts.append(outsideLink(atlas.href, 'Atlas'))
+    }
+    if (drop.zone) {
+      acts.append(outsideLink(wikiHref('zones', drop.zone), 'Zone'))
+    }
+    info.append(title, acts)
+    card.append(info)
+    return card
+  }
+
+  function sourceCards(item) {
+    const drops = itemDrops(item).slice(0, 2)
+    if (drops.length === 0) {
+      return null
+    }
+    const box = document.createElement('div')
+    box.className = 'arc-drops'
+    for (const drop of drops) {
+      box.append(dropCard(drop))
+    }
+    return box
   }
 
   function shareUrl(character) {
@@ -1228,6 +1360,8 @@
   let guildCatalogWait = null
   const guildViews = [
     ['characters', 'Characters'],
+    ['compare', 'Compare'],
+    ['scores', 'Scores'],
     ['upgrades', 'Upgrades'],
     ['bis', 'Best in Slot'],
     ['camps', 'Camps'],
@@ -1341,29 +1475,61 @@
 
   function paintGuildCharacters(panel, byId) {
     const cast = document.createElement('div')
-    cast.className = 'static-cast'
+    cast.className = 'static-cast guild-sheets'
     const ordered = [...guildSheets].sort((left, right) => String(left.name || '').localeCompare(String(right.name || '')))
     for (const sheet of ordered) {
-      const card = document.createElement('article')
-      card.className = 'static-card'
-      card.id = 'guild-char-' + sheet.character_id
-      const title = document.createElement('h2')
-      const named = className[sheet.class] || sheet.class
-      const nameLink = document.createElement('a')
-      nameLink.href = shareUrl(sheet)
-      nameLink.target = '_blank'
-      nameLink.rel = 'noreferrer'
-      nameLink.textContent = sheet.name
-      title.append(nameLink, document.createTextNode(' · ' + named + ' ' + sheet.level + (sheet.rank ? ' · ' + sheet.rank : '')))
-      card.append(title, sheetActions(sheet, guildSelected))
+      const details = document.createElement('details')
+      details.className = 'sheet-fold'
+      details.id = 'guild-char-' + sheet.character_id
+      details.open = sheetOpen.has(sheet.character_id)
+      details.addEventListener('toggle', () => {
+        if (details.open) {
+          sheetOpen.add(sheet.character_id)
+        } else {
+          sheetOpen.delete(sheet.character_id)
+        }
+      })
+      const summary = document.createElement('summary')
+      summary.className = 'sheet-line'
+      const name = document.createElement('span')
+      name.className = 'sheet-name'
+      name.textContent = sheet.name
+      const klass = document.createElement('span')
+      klass.textContent = className[sheet.class] || sheet.class || ''
+      const level = document.createElement('span')
+      level.className = 'sheet-level'
+      level.textContent = String(sheet.level)
+      const rank = document.createElement('span')
+      rank.className = 'sheet-rank'
+      if (sheet.rank === 'Member') {
+        rank.classList.add('is-member')
+      } else if (sheet.rank === 'Leader' || sheet.rank === 'Officer') {
+        rank.classList.add('is-lead')
+      }
+      rank.textContent = sheet.rank || '—'
+      const rating = sheetGearScore(sheet, byId)
+      const score = document.createElement('span')
+      score.className = 'sheet-score gear-' + rating.band
+      score.textContent = rating.text
+      const share = rating.best > 0 ? Math.round((rating.score / rating.best) * 100) : 0
+      score.title = share ? (rating.text + ', ' + share + '% of best in slot') : rating.text
+      summary.append(name, klass, level, rank, score)
+      const body = document.createElement('div')
+      body.className = 'sheet-body'
+      body.append(sheetActions(sheet, guildSelected))
       const when = whenLabel(sheet.updated_at)
       if (when) {
         const time = document.createElement('p')
         time.className = 'static-when'
         time.textContent = 'Updated ' + when
-        card.append(time)
+        body.append(time)
       }
-      card.append(paintDoll(sheet.wearing, byId, sheet.class, sheet.level))
+      const doll = paintDoll(sheet.wearing, byId, sheet.class, sheet.level)
+      const scoreNode = doll.querySelector('.doll-score b')
+      if (scoreNode) {
+        scoreNode.classList.add('gear-' + rating.band)
+      }
+      body.append(doll)
       const wants = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'want')
       const haves = Object.entries(sheet.marks || {}).filter((entry) => entry[1] === 'have')
       if (wants.length > 0 || haves.length > 0) {
@@ -1375,19 +1541,92 @@
         if (haves.length > 0) {
           marks.append(markList(sheet.character_id, 'have', 'Haves', haves, byId, sheet))
         }
-        card.append(marks)
+        body.append(marks)
       }
-      cast.append(card)
+      details.append(summary, body)
+      cast.append(details)
     }
     panel.append(cast)
+  }
+
+  function gearCard(id, item, byId, sheet, bits) {
+    const card = document.createElement('article')
+    card.className = 'arc-card'
+    const head = document.createElement('div')
+    head.className = 'arc-card-head'
+    const title = itemLink(id, itemLabel(byId, id))
+    title.classList.add('arc-item')
+    head.append(title)
+    if (sheet) {
+      const rating = gearRating(item, sheet.class, Number(sheet.level) || 1, byId)
+      const score = document.createElement('b')
+      score.className = 'sheet-score gear-' + rating.band
+      score.textContent = rating.text
+      const share = rating.best > 0 ? Math.round((rating.score / rating.best) * 100) : 0
+      score.title = share ? (rating.text + ', ' + share + '% of the best in that slot') : rating.text
+      head.append(score)
+    }
+    if (bits.gain) {
+      const gain = document.createElement('b')
+      gain.className = 'arc-gain'
+      gain.textContent = '+' + bits.gain
+      head.append(gain)
+    }
+    card.append(head)
+    const statsText = itemStatsText(item)
+    if (statsText) {
+      const stats = document.createElement('p')
+      stats.className = 'arc-stats'
+      stats.textContent = statsText
+      card.append(stats)
+    }
+    const meta = document.createElement('p')
+    meta.className = 'arc-meta'
+    const notes = []
+    if (bits.slot) {
+      notes.push(bits.slot)
+    }
+    if (item && item.l) {
+      notes.push('Level ' + item.l)
+    }
+    if (bits.replaces) {
+      notes.push('Replaces ' + bits.replaces)
+    }
+    if (bits.state) {
+      notes.push(bits.state)
+    }
+    const wants = guildMarked(id, 'want')
+    if (wants.length) {
+      notes.push('Wanted by ' + wants.join(', '))
+    }
+    meta.textContent = notes.join(' · ')
+    if (notes.length) {
+      card.append(meta)
+    }
+    const acts = document.createElement('div')
+    acts.className = 'arc-acts'
+    const name = item && item.n ? item.n : itemLabel(byId, id)
+    acts.append(outsideLink(wikiHref('items', name), 'Wiki'))
+    acts.append(outsideLink('https://arcaneledger.tools/item/' + encodeURIComponent(String(id)), 'Arcane'))
+    const first = itemDrops(item)[0]
+    const atlas = first ? atlasTries(first.npc, first.zone)[0] : null
+    if (atlas) {
+      acts.append(outsideLink(atlas.href, 'Atlas'))
+    }
+    card.append(acts)
+    const sources = sourceCards(item)
+    if (sources) {
+      card.append(sources)
+    }
+    return card
   }
 
   function paintGuildUpgrades(panel, byId) {
     for (const sheet of guildSheets) {
       const block = document.createElement('section')
-      block.className = 'guild-bis'
+      block.className = 'guild-board'
       const title = document.createElement('h2')
-      title.textContent = sheet.name
+      title.textContent = sheet.name + ' · ' + (className[sheet.class] || sheet.class) + ' ' + sheet.level
       block.append(title)
       const rows = []
       for (const [id, item] of Object.entries(byId)) {
@@ -1397,25 +1636,24 @@
         }
       }
       rows.sort((left, right) => right.gain - left.gain || String(left.item.n || '').localeCompare(String(right.item.n || '')))
-      for (const row of rows.slice(0, 12)) {
-        const line = document.createElement('p')
-        line.className = 'guild-line'
-        line.append(itemLink(row.id, itemLabel(byId, row.id)))
-        line.append(document.createTextNode(' · ' + row.position + ' · +' + row.gain))
-        const wants = guildMarked(row.id, 'want')
-        if (wants.length) {
-          const who = document.createElement('span')
-          who.className = 'guild-want'
-          who.textContent = ' · ' + wants.join(', ')
-          line.append(who)
-        }
-        block.append(line)
+      const grid = document.createElement('div')
+      grid.className = 'arc-grid'
+      for (const row of rows.slice(0, 8)) {
+        const wornId = sheet.wearing && sheet.wearing[row.position]
+        const worn = wornId != null ? itemLabel(byId, wornId) : ''
+        grid.append(gearCard(row.id, row.item, byId, sheet, {
+          gain: row.gain,
+          slot: row.position,
+          replaces: worn && worn !== itemLabel(byId, row.id) ? worn : '',
+        }))
       }
       if (rows.length === 0) {
         const empty = document.createElement('p')
         empty.className = 'static-note'
         empty.textContent = 'No upgrades for the gear on this sheet.'
         block.append(empty)
+      } else {
+        block.append(grid)
       }
       panel.append(block)
     }
@@ -1435,52 +1673,29 @@
       const title = document.createElement('h2')
       title.textContent = sheet.name + ' · ' + (className[sheet.class] || sheet.class) + ' ' + sheet.level
       block.append(title)
-      const wrap = document.createElement('div')
-      wrap.className = 'guild-table-wrap'
-      const table = document.createElement('table')
-      table.className = 'guild-table'
-      const tableHead = document.createElement('thead')
-      const headRow = document.createElement('tr')
-      for (const label of ['Slot', 'Best', 'Score', '']) {
-        const cell = document.createElement('th')
-        cell.textContent = label
-        headRow.append(cell)
-      }
-      tableHead.append(headRow)
-      const body = document.createElement('tbody')
+      const grid = document.createElement('div')
+      grid.className = 'arc-grid'
       for (const slot of slots) {
         const best = guildBest(sheet, slot.base, byId)
         if (!best) {
           continue
         }
-        const row = document.createElement('tr')
-        const name = document.createElement('td')
-        name.textContent = slot.label
-        const item = document.createElement('td')
-        item.append(itemLink(best.id, itemLabel(byId, best.id)))
-        const score = document.createElement('td')
-        score.textContent = String(best.score)
-        const state = document.createElement('td')
         const worn = Object.values(sheet.wearing || {}).some((id) => String(id) === String(best.id))
         const mark = (sheet.marks || {})[String(best.id)]
+        let state = ''
         if (worn) {
-          state.textContent = 'Worn'
+          state = 'Worn'
         } else if (mark === 'have') {
-          state.textContent = 'Have'
-          state.className = 'static-have'
+          state = 'Have'
         } else if (mark === 'want') {
-          state.textContent = 'Want'
-          state.className = 'static-want'
+          state = 'Want'
         } else {
           const holders = guildWearers(best.id)
-          state.textContent = holders.length ? holders.join(', ') : ''
+          state = holders.length ? 'On ' + holders.join(', ') : ''
         }
-        row.append(name, item, score, state)
-        body.append(row)
+        grid.append(gearCard(best.id, best.item, byId, sheet, { slot: slot.label, state }))
       }
-      table.append(tableHead, body)
-      wrap.append(table)
-      block.append(wrap)
+      block.append(grid)
       panel.append(block)
     }
   }
@@ -1522,13 +1737,65 @@
       panel.append(empty)
       return
     }
+    const zones = new Map()
     for (const camp of camps) {
-      const line = document.createElement('p')
-      line.className = 'guild-line'
-      const where = camp.zone ? (camp.npc + ' · ' + camp.zone) : camp.npc
-      const bits = [...camp.items.entries()].map(([label, who]) => label + ' (' + who.join(', ') + ')')
-      line.textContent = where + ' — ' + bits.join(', ')
-      panel.append(line)
+      const key = camp.zone || 'Unknown zone'
+      const list = zones.get(key) || []
+      list.push(camp)
+      zones.set(key, list)
+    }
+    for (const [zone, list] of zones) {
+      const block = document.createElement('details')
+      block.className = 'arc-zone'
+      block.open = true
+      const summary = document.createElement('summary')
+      const heading = document.createElement('span')
+      heading.className = 'arc-zone-name'
+      heading.textContent = zone
+      const count = document.createElement('span')
+      count.className = 'guild-meta'
+      count.textContent = list.length + (list.length === 1 ? ' camp' : ' camps')
+      summary.append(heading, count)
+      if (zone !== 'Unknown zone') {
+        summary.append(outsideLink(wikiHref('zones', zone), 'Zone wiki'))
+      }
+      const grid = document.createElement('div')
+      grid.className = 'arc-grid'
+      for (const camp of list) {
+        const card = document.createElement('article')
+        card.className = 'arc-card'
+        const map = mapSpot(camp.npc, camp.zone)
+        if (map) {
+          card.append(map)
+        }
+        const title = document.createElement('div')
+        title.className = 'arc-mob-title'
+        title.append(outsideLink(wikiHref('npcs', camp.npc), camp.npc))
+        const acts = document.createElement('div')
+        acts.className = 'arc-acts'
+        acts.append(outsideLink(wikiHref('npcs', camp.npc), 'Wiki'))
+        const atlas = atlasTries(camp.npc, camp.zone)[0]
+        if (atlas) {
+          acts.append(outsideLink(atlas.href, 'Atlas'))
+        }
+        card.append(title, acts)
+        for (const [label, who] of camp.items) {
+          const line = document.createElement('p')
+          line.className = 'arc-meta'
+          const found = Object.entries(byId).find((entry) => entry[1] && entry[1].n === label)
+          if (found) {
+            line.append(itemLink(found[0], label))
+            line.append(outsideLink(wikiHref('items', label), 'Wiki'))
+          } else {
+            line.append(document.createTextNode(label))
+          }
+          line.append(document.createTextNode(' · ' + who.join(', ')))
+          card.append(line)
+        }
+        grid.append(card)
+      }
+      block.append(summary, grid)
+      panel.append(block)
     }
   }
 
@@ -1601,6 +1868,183 @@
     draw()
   }
 
+  function guildRoster(byId) {
+    return [...guildSheets].map((sheet) => {
+      const rating = sheetGearScore(sheet, byId)
+      const totals = wornTotals(sheet.wearing, byId, classWeights[sheet.class] || {})
+      const stats = {}
+      for (const [key, value] of totals.stats) {
+        stats[key] = value
+      }
+      return { sheet, rating, stats }
+    }).sort((left, right) => (right.rating.score - left.rating.score) || String(left.sheet.name || '').localeCompare(String(right.sheet.name || '')))
+  }
+
+  function guildMemberHead(sheet) {
+    const cell = document.createElement('th')
+    const name = document.createElement('span')
+    name.className = 'sheet-name'
+    name.textContent = sheet.name
+    const meta = document.createElement('span')
+    meta.className = 'guild-meta'
+    meta.textContent = (className[sheet.class] || sheet.class || '') + ' ' + sheet.level
+    cell.append(name, meta)
+    return cell
+  }
+
+  function paintGuildCompare(panel, byId) {
+    const roster = guildRoster(byId)
+    const wrap = document.createElement('div')
+    wrap.className = 'guild-table-wrap'
+    const table = document.createElement('table')
+    table.className = 'guild-table guild-compare'
+    const head = document.createElement('thead')
+    const headRow = document.createElement('tr')
+    const slotHead = document.createElement('th')
+    slotHead.textContent = 'Slot'
+    headRow.append(slotHead)
+    for (const row of roster) {
+      headRow.append(guildMemberHead(row.sheet))
+    }
+    head.append(headRow)
+    const body = document.createElement('tbody')
+    for (const [slot, label] of sheetSlots) {
+      const line = document.createElement('tr')
+      const slotCell = document.createElement('th')
+      const same = sheetSlots.filter((row) => row[1] === label)
+      const number = slot.match(/\d+$/)
+      slotCell.textContent = same.length > 1 && number ? (label + ' ' + number[0]) : label
+      line.append(slotCell)
+      const rated = roster.map((row) => {
+        const id = row.sheet.wearing && row.sheet.wearing[slot]
+        const item = id ? itemOf(byId, id) : null
+        const rating = item ? gearRating(item, row.sheet.class, Number(row.sheet.level) || 1, byId) : null
+        return { id, item, rating }
+      })
+      const best = rated.reduce((top, row) => (row.rating && row.rating.score > top ? row.rating.score : top), 0)
+      for (const row of rated) {
+        const cell = document.createElement('td')
+        if (!row.item) {
+          cell.textContent = '—'
+          cell.className = 'guild-empty'
+        } else {
+          if (best > 0 && row.rating.score === best) {
+            cell.classList.add('is-best')
+          }
+          const link = itemLink(row.id, itemLabel(byId, row.id))
+          link.classList.add('gear-' + row.rating.band)
+          const rate = document.createElement('span')
+          rate.className = 'slot-rate gear-' + row.rating.band
+          rate.textContent = ' ' + row.rating.text
+          cell.append(link, rate)
+        }
+        line.append(cell)
+      }
+      body.append(line)
+    }
+    table.append(head, body)
+    wrap.append(table)
+    panel.append(wrap)
+  }
+
+  function paintGuildScores(panel, byId) {
+    const roster = guildRoster(byId)
+    const board = document.createElement('section')
+    board.className = 'guild-board'
+    const title = document.createElement('h2')
+    title.textContent = 'Gear score'
+    const wrap = document.createElement('div')
+    wrap.className = 'guild-table-wrap'
+    const table = document.createElement('table')
+    table.className = 'guild-table'
+    const head = document.createElement('thead')
+    const headRow = document.createElement('tr')
+    for (const label of ['#', 'Name', 'Class', 'Level', 'Rank', 'Score']) {
+      const cell = document.createElement('th')
+      cell.textContent = label
+      headRow.append(cell)
+    }
+    head.append(headRow)
+    const body = document.createElement('tbody')
+    roster.forEach((row, index) => {
+      const line = document.createElement('tr')
+      line.classList.toggle('is-member', row.sheet.rank === 'Member')
+      const place = document.createElement('td')
+      place.textContent = String(index + 1)
+      const name = document.createElement('td')
+      name.className = 'sheet-name'
+      name.textContent = row.sheet.name
+      const klass = document.createElement('td')
+      klass.textContent = className[row.sheet.class] || row.sheet.class || ''
+      const level = document.createElement('td')
+      level.textContent = String(row.sheet.level)
+      const rank = document.createElement('td')
+      rank.className = 'guild-rank'
+      rank.textContent = row.sheet.rank || ''
+      const score = document.createElement('td')
+      score.className = 'sheet-score gear-' + row.rating.band
+      const share = row.rating.best > 0 ? Math.round((row.rating.score / row.rating.best) * 100) : 0
+      score.textContent = row.rating.text
+      score.title = share ? (row.rating.text + ', ' + share + '% of best in slot') : row.rating.text
+      line.append(place, name, klass, level, rank, score)
+      body.append(line)
+    })
+    table.append(head, body)
+    wrap.append(table)
+    board.append(title, wrap)
+    panel.append(board)
+
+    const stats = document.createElement('section')
+    stats.className = 'guild-board'
+    const statsTitle = document.createElement('h2')
+    statsTitle.textContent = 'Stats'
+    const statWrap = document.createElement('div')
+    statWrap.className = 'guild-table-wrap'
+    const statTable = document.createElement('table')
+    statTable.className = 'guild-table guild-stats'
+    const statHead = document.createElement('thead')
+    const statHeadRow = document.createElement('tr')
+    const statLabel = document.createElement('th')
+    statLabel.textContent = 'Stat'
+    statHeadRow.append(statLabel)
+    for (const row of roster) {
+      statHeadRow.append(guildMemberHead(row.sheet))
+    }
+    statHead.append(statHeadRow)
+    const statBody = document.createElement('tbody')
+    for (const key of gearStats) {
+      const values = roster.map((row) => Number(row.stats[key]) || 0)
+      if (!values.some((value) => value !== 0)) {
+        continue
+      }
+      const best = Math.max(...values)
+      const line = document.createElement('tr')
+      const label = document.createElement('th')
+      label.textContent = statLabel(key)
+      line.append(label)
+      for (const value of values) {
+        const cell = document.createElement('td')
+        if (!value) {
+          cell.textContent = '—'
+          cell.className = 'guild-empty'
+        } else {
+          cell.textContent = signed(value)
+          if (value === best) {
+            cell.classList.add('gear-top')
+          } else if (best > 0) {
+            cell.classList.add('gear-' + gearBand(value, best))
+          }
+        }
+        line.append(cell)
+      }
+      statBody.append(line)
+    }
+    statTable.append(statHead, statBody)
+    statWrap.append(statTable)
+    stats.append(statsTitle, statWrap)
+    panel.append(stats)
+  }
+
   function paintGuildViews(panel) {
     if (!guildCatalog) {
       loadGuildCatalog().then(() => {
@@ -1629,6 +2073,12 @@
     switch (guildView) {
       case 'characters':
         paintGuildCharacters(panel, byId)
+        break
+      case 'compare':
+        paintGuildCompare(panel, byId)
+        break
+      case 'scores':
+        paintGuildScores(panel, byId)
         break
       case 'upgrades':
         paintGuildUpgrades(panel, byId)
@@ -1739,6 +2189,7 @@
       name.textContent = sheet.name
       name.addEventListener('click', () => {
         guildView = 'characters'
+        sheetOpen.add(sheet.character_id)
         paintGuild()
         const card = document.getElementById('guild-char-' + sheet.character_id)
         if (card) {
@@ -2439,21 +2890,13 @@
   }
 
   function savedTab() {
+    if (location.hash === '#statics') {
+      return 'statics'
+    }
     if (location.hash === '#levels') {
       return 'levels'
     }
-    if (location.hash === '#guild' || location.hash.startsWith('#guild/') || new URLSearchParams(location.search).get('join')) {
-      return 'guild'
-    }
-    try {
-      const saved = localStorage.getItem('mm-statics-tab')
-      if (saved === 'levels' || saved === 'guild') {
-        return saved
-      }
-      return 'statics'
-    } catch {
-      return 'statics'
-    }
+    return 'guild'
   }
 
   function showTab(tab) {

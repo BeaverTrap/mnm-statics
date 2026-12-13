@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Statics</title>
+  <title>Guild</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;700&family=IBM+Plex+Mono&family=IM+Fell+English+SC&display=swap">
   <style>
     :root {
@@ -314,6 +314,85 @@
     }
     .guild-table .guild-rank { color: #86b6ff; white-space: nowrap; }
     .guild-table tr.is-member .guild-rank { color: var(--have); }
+    .guild-board { margin: 0 0 22px; }
+    .guild-board h2 { margin: 0 0 8px; font-size: 22px; }
+    .guild-meta {
+      display: block;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 400;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+    .guild-table th .sheet-name {
+      display: block;
+      color: var(--text);
+      font-family: Georgia, "Palatino Linotype", serif;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+    .guild-table td.is-best { background: rgba(116, 196, 131, 0.08); }
+    .guild-table .guild-empty { color: var(--muted); }
+    .guild-compare td, .guild-stats td { white-space: nowrap; }
+    .guild-compare th, .guild-stats th { white-space: nowrap; }
+    .arc-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 12px;
+    }
+    .arc-card, .arc-zone {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #141920;
+    }
+    .arc-card { padding: 12px; }
+    .arc-zone { margin: 0 0 12px; padding: 0 12px 12px; }
+    .arc-zone summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      align-items: baseline;
+      padding: 12px 0;
+      cursor: pointer;
+    }
+    .arc-zone-name { font-size: 20px; }
+    .arc-card-head, .arc-mob-title, .arc-acts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      align-items: baseline;
+    }
+    .arc-item { font-weight: 700; }
+    .arc-gain { color: #74c483; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+    .arc-stats, .arc-meta { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+    .arc-meta .arc-act { margin-left: 8px; }
+    .arc-act {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .arc-drops { display: grid; gap: 8px; margin-top: 10px; }
+    .arc-mob {
+      display: grid;
+      gap: 8px;
+      padding: 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #10151c;
+    }
+    .arc-map { display: block; }
+    .arc-map img {
+      display: block;
+      width: 100%;
+      max-width: 320px;
+      height: auto;
+      border-radius: 4px;
+      background: #0c1016;
+    }
     .guild-table .guild-need { margin: 0; }
     .static-levels {
       margin: 0 0 18px;
@@ -596,6 +675,31 @@
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-size: 13px;
     }
+    .guild-sheets { grid-template-columns: 1fr; gap: 8px; }
+    .sheet-fold {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #141920;
+    }
+    .sheet-line {
+      display: grid;
+      grid-template-columns: minmax(8rem, 1.6fr) minmax(6rem, 1fr) 3rem minmax(5rem, 0.8fr) 4.5rem;
+      gap: 12px;
+      align-items: baseline;
+      padding: 10px 12px;
+      cursor: pointer;
+      list-style: none;
+    }
+    .sheet-line::-webkit-details-marker { display: none; }
+    .sheet-name { font-weight: 700; }
+    .sheet-level, .sheet-score {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .sheet-score { font-weight: 700; text-align: right; }
+    .sheet-rank.is-lead { color: #86b6ff; }
+    .sheet-rank.is-member { color: var(--have); }
+    .sheet-body { padding: 0 12px 12px; }
     .pos-ear1 { grid-area: ear1; } .pos-neck { grid-area: neck; } .pos-head { grid-area: head; } .pos-face { grid-area: face; } .pos-ear2 { grid-area: ear2; }
     .pos-chest { grid-area: chest; } .pos-shirt { grid-area: shirt; } .pos-wrist1 { grid-area: wrist1; } .pos-waist { grid-area: waist; }
     .pos-finger1 { grid-area: finger1; } .pos-legs { grid-area: legs; }
@@ -714,20 +818,20 @@
 <body>
   <div id="statics">
     <header class="site-banner">
-      <nav class="page-tabs" role="tablist" aria-label="Statics">
-        <a class="mm-brand" href="./" aria-label="Statics">
+      <nav class="page-tabs" role="tablist" aria-label="Guild">
+        <a class="mm-brand" href="./" aria-label="Guild">
           <svg viewBox="-32 -32 64 64" aria-hidden="true" focusable="false"><circle class="ring" r="29"></circle><circle class="ticks" r="29"></circle><circle class="dashed" r="19"></circle><path class="star" d="M0-13L3-3L13 0L3 3L0 13L-3 3L-13 0L-3-3Z"></path></svg>
-          <span>Statics</span>
+          <span>Guild</span>
         </a>
-        <button type="button" role="tab" id="tab-statics" data-tab="statics" aria-selected="true" aria-controls="panel-statics">Statics</button>
-        <button type="button" role="tab" id="tab-guild" data-tab="guild" aria-selected="false" aria-controls="panel-guild">Guild</button>
+        <button type="button" role="tab" id="tab-guild" data-tab="guild" aria-selected="true" aria-controls="panel-guild">Guild</button>
+        <button type="button" role="tab" id="tab-statics" data-tab="statics" aria-selected="false" aria-controls="panel-statics">Statics</button>
         <button type="button" role="tab" id="tab-levels" data-tab="levels" aria-selected="false" aria-controls="panel-levels">Levels</button>
         <div class="site-switch" role="group" aria-label="Sites">
           <a href="https://monstersandmemories.wiki/">wiki</a>
           <span aria-hidden="true">/</span>
           <a href="https://arcaneledger.tools/">arcane</a>
           <span aria-hidden="true">/</span>
-          <a href="./" aria-current="page">statics</a>
+          <a href="./" aria-current="page">guild</a>
         </div>
       </nav>
     </header>
@@ -793,6 +897,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=185"></script>
+  <script src="statics.js?v=189"></script>
 </body>
 </html>
