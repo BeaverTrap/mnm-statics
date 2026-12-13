@@ -3,6 +3,7 @@
   const roomKey = 'sb_publishable__w5U8KBoOQxkNM9hc-2EUw_XvQY9J3m'
   const prefsKey = 'mm-static-prefs'
   const secretKey = 'mm-static-secrets'
+  const groupKeyName = 'mm-group-keys'
 
   const className = {
     ARC: 'Archer',
@@ -249,6 +250,141 @@
     saved[id] = secret
     localStorage.setItem(secretKey, JSON.stringify(saved))
     askSkin({ type: 'secret', id, secret })
+  }
+
+  function readGroupKeys() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(groupKeyName) || '{}')
+      return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
+    } catch {
+      return {}
+    }
+  }
+
+  function groupKey(id) {
+    const value = readGroupKeys()[id]
+    return typeof value === 'string' && value.length >= 16 ? value : ''
+  }
+
+  function keepGroupKey(id, secret) {
+    const saved = readGroupKeys()
+    saved[id] = secret
+    localStorage.setItem(groupKeyName, JSON.stringify(saved))
+  }
+
+  function knownSheetIds(groupId) {
+    const ids = new Set(publishingIds(groupId))
+    for (const id of ownedGuildChars(groupId)) {
+      ids.add(id)
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(secretKey) || '{}')
+      if (saved && typeof saved === 'object') {
+        for (const id of Object.keys(saved)) {
+          ids.add(id)
+        }
+      }
+    } catch {
+      /* No sheet keys in this browser. */
+    }
+    const snap = localSnapshot()
+    if (snap && snap.secrets && typeof snap.secrets === 'object') {
+      for (const id of Object.keys(snap.secrets)) {
+        ids.add(id)
+      }
+    }
+    return [...ids]
+  }
+
+  async function claimOwnedGroups() {
+    const open = [...groups, ...guilds].filter((row) => row && !row.claimed && !groupKey(row.id))
+    let claimed = false
+    for (const row of open) {
+      for (const characterId of knownSheetIds(row.id)) {
+        for (const sheetSecret of secretCandidates(characterId)) {
+          const ownerSecret = crypto.randomUUID()
+          try {
+            await api('/rest/v1/rpc/claim_group', {
+              method: 'POST',
+              headers: roomHeaders(),
+              body: JSON.stringify({
+                p_static_id: row.id,
+                p_character_id: characterId,
+                p_sheet_secret: sheetSecret,
+                p_owner_secret: ownerSecret,
+              }),
+            })
+            keepGroupKey(row.id, ownerSecret)
+            claimed = true
+          } catch {
+            /* This sheet is not on that group, or it is already claimed. */
+          }
+          if (groupKey(row.id)) {
+            break
+          }
+        }
+        if (groupKey(row.id)) {
+          break
+        }
+      }
+    }
+    return claimed
+  }
+
+  function ownerTools(label, id, kind) {
+    const box = document.createElement('div')
+    box.className = 'guild-invite'
+    const key = groupKey(id)
+    if (key) {
+      box.append(deleteButton(label, id, kind))
+      const copy = document.createElement('button')
+      copy.type = 'button'
+      copy.textContent = kind === 'guild' ? 'Copy guild key' : 'Copy static key'
+      copy.addEventListener('click', () => {
+        navigator.clipboard.writeText(key).then(() => {
+          setStatus(kind === 'guild' ? 'Guild key copied.' : 'Static key copied.')
+        }).catch(() => {
+          setStatus(key)
+        })
+      })
+      box.append(copy)
+      return box
+    }
+    const field = document.createElement('input')
+    field.placeholder = kind === 'guild' ? 'Guild key' : 'Static key'
+    field.autocomplete = 'off'
+    field.setAttribute('aria-label', kind === 'guild' ? 'Guild key' : 'Static key')
+    const use = document.createElement('button')
+    use.type = 'button'
+    use.textContent = 'Use key'
+    use.addEventListener('click', () => {
+      const value = field.value.trim()
+      if (value.length < 16 || value.length > 120) {
+        setStatus('That key is not valid.')
+        return
+      }
+      keepGroupKey(id, value)
+      refresh()
+    })
+    box.append(field, use)
+    return box
+  }
+
+  async function applyOwnerRank(groupId, characterId, rank) {
+    const key = groupKey(groupId)
+    if (!key || !guildRanks.includes(rank)) {
+      return
+    }
+    await api('/rest/v1/rpc/set_rank', {
+      method: 'POST',
+      headers: roomHeaders(),
+      body: JSON.stringify({
+        p_static_id: groupId,
+        p_character_id: characterId,
+        p_rank: rank,
+        p_secret: key,
+      }),
+    })
   }
 
   function secretFor(id) {
@@ -882,13 +1018,9 @@
       marks: source.marks || {},
     }
     return publishCharacter(groupId, character, rank).then(() => {
-      if (rank) {
-        const next = readGuildPublish()
-        const ranks = next[groupId] && typeof next[groupId] === 'object' ? next[groupId] : {}
-        ranks[sheet.character_id] = rank
-        next[groupId] = ranks
-        writeGuildPublish(next)
-        rememberGuildChar(groupId, sheet.character_id)
+      rememberGuildChar(groupId, sheet.character_id)
+      if (rank && groupKey(groupId) && guildRanks.includes(rankOverride)) {
+        return applyOwnerRank(groupId, sheet.character_id, rank).then(() => true)
       }
       return true
     })
@@ -967,14 +1099,61 @@
         setStatus(href)
       })
     })
-    const update = document.createElement('button')
-    update.type = 'button'
-    update.className = 'static-copy'
-    update.textContent = 'Update'
-    update.addEventListener('click', () => {
-      forceSheet(character, groupId)
-    })
-    row.append(open, copy, update)
+    row.append(open, copy)
+    const mine = secretCandidates(character.character_id).length > 0
+    if (mine) {
+      const update = document.createElement('button')
+      update.type = 'button'
+      update.className = 'static-copy'
+      update.textContent = 'Update'
+      update.addEventListener('click', () => {
+        forceSheet(character, groupId)
+      })
+      row.append(update)
+    }
+    if (mine || groupKey(groupId)) {
+      const remove = document.createElement('button')
+      remove.type = 'button'
+      remove.className = 'static-copy'
+      remove.textContent = 'Remove'
+      remove.addEventListener('click', () => {
+        if (!window.confirm('Remove ' + character.name + '?')) {
+          return
+        }
+        const secrets = []
+        if (groupKey(groupId)) {
+          secrets.push(groupKey(groupId))
+        }
+        if (mine) {
+          secrets.push(...secretCandidates(character.character_id))
+        }
+        const attempt = (index) => {
+          if (index >= secrets.length) {
+            return Promise.reject(new Error('Only the owner or that character can remove this sheet.'))
+          }
+          return api('/rest/v1/rpc/remove_sheet', {
+            method: 'POST',
+            headers: roomHeaders(),
+            body: JSON.stringify({
+              p_static_id: groupId,
+              p_character_id: character.character_id,
+              p_secret: secrets[index],
+            }),
+          }).catch((error) => {
+            if (index + 1 < secrets.length) {
+              return attempt(index + 1)
+            }
+            throw error
+          })
+        }
+        setStatus('Removing ' + character.name + '…')
+        attempt(0).then(() => {
+          setStatus(character.name + ' removed.')
+          return refresh()
+        }).catch((error) => setStatus(error.message))
+      })
+      row.append(remove)
+    }
     return row
   }
 
@@ -1004,7 +1183,7 @@
     if (!match) {
       return null
     }
-    return { id: row.id, code: match[1], name: match[2], created_at: row.created_at }
+    return { id: row.id, code: match[1], name: match[2], created_at: row.created_at, claimed: Boolean(row.claimed) }
   }
 
   function newGuildCode() {
@@ -1064,7 +1243,7 @@
   }
 
   async function loadGroups() {
-    const rows = await api('/rest/v1/statics?select=id,name,created_at&order=name.asc', {
+    const rows = await api('/rest/v1/statics?select=id,name,created_at,claimed&order=name.asc', {
       headers: roomHeaders(),
     })
     const list = Array.isArray(rows) ? rows : []
@@ -1096,10 +1275,14 @@
   }
 
   async function deleteGroup(id) {
+    const secret = groupKey(id)
+    if (!secret) {
+      throw new Error('Only the owner can delete this.')
+    }
     await api('/rest/v1/rpc/delete_group', {
       method: 'POST',
       headers: roomHeaders(),
-      body: JSON.stringify({ p_static_id: id }),
+      body: JSON.stringify({ p_static_id: id, p_secret: secret }),
     })
   }
 
@@ -1134,13 +1317,15 @@
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const code = newGuildCode()
       try {
-        const created = await api('/rest/v1/statics', {
+        const secret = crypto.randomUUID()
+        const created = await api('/rest/v1/rpc/create_group', {
           method: 'POST',
-          headers: roomHeaders('return=representation'),
-          body: JSON.stringify({ name: 'G|' + code + '|' + name }),
+          headers: roomHeaders(),
+          body: JSON.stringify({ p_name: 'G|' + code + '|' + name, p_secret: secret }),
         })
         const row = Array.isArray(created) ? created[0] : created
         if (row && row.id) {
+          keepGroupKey(row.id, secret)
           writeGuildSelected(row.id)
         }
         return
@@ -1309,7 +1494,9 @@
       guildDraft.rank = rankSelect.value
     })
     rankLabel.append(rankSelect)
-    block.append(rankLabel)
+    if (groupKey(guild.id)) {
+      block.append(rankLabel)
+    }
     const bar = document.createElement('div')
     bar.className = 'static-bar'
     const published = readGuildPublish()[guild.id] || {}
@@ -1341,6 +1528,11 @@
           next[guild.id] = ranks
           writeGuildPublish(next)
           rememberGuildChar(guild.id, character.id)
+          if (groupKey(guild.id)) {
+            return applyOwnerRank(guild.id, character.id, rank)
+          }
+          return null
+        }).then(() => {
           setStatus(character.name + ' is on this guild.')
           return refresh()
         }).catch((error) => {
@@ -2163,7 +2355,7 @@
       })
     })
     invite.append(copyCode, copyLink)
-    head.append(code, invite, deleteButton(guild.name, guild.id, 'guild'))
+    head.append(code, invite, ownerTools(guild.name, guild.id, 'guild'))
     panel.append(head)
     paintGuildArcane(panel, guild)
 
@@ -2215,7 +2407,26 @@
       named.textContent = className[sheet.class] || sheet.class || ''
       const rank = document.createElement('td')
       rank.className = 'guild-rank'
-      rank.textContent = sheet.rank || ''
+      if (groupKey(guild.id)) {
+        const pick = document.createElement('select')
+        pick.setAttribute('aria-label', sheet.name + ' rank')
+        for (const value of guildRanks) {
+          const option = document.createElement('option')
+          option.value = value
+          option.textContent = value
+          pick.append(option)
+        }
+        pick.value = guildRanks.includes(sheet.rank) ? sheet.rank : 'Member'
+        pick.addEventListener('change', () => {
+          applyOwnerRank(guild.id, sheet.character_id, pick.value).then(() => {
+            setStatus(sheet.name + ' is ' + pick.value + '.')
+            return refresh()
+          }).catch((error) => setStatus(error.message))
+        })
+        rank.append(pick)
+      } else {
+        rank.textContent = sheet.rank || ''
+      }
       row.append(name, level, named, rank)
       body.append(row)
     }
@@ -2272,13 +2483,15 @@
   }
 
   async function createGroup(name) {
-    const created = await api('/rest/v1/statics', {
+    const secret = crypto.randomUUID()
+    const created = await api('/rest/v1/rpc/create_group', {
       method: 'POST',
-      headers: roomHeaders('return=representation'),
-      body: JSON.stringify({ name }),
+      headers: roomHeaders(),
+      body: JSON.stringify({ p_name: name, p_secret: secret }),
     })
     const row = Array.isArray(created) ? created[0] : created
     if (row && row.id) {
+      keepGroupKey(row.id, secret)
       prefs.selected = row.id
       writePrefs(prefs)
     }
@@ -2847,7 +3060,7 @@
     title.textContent = group ? group.name : 'Statics'
     panel.append(title)
     if (group) {
-      panel.append(deleteButton(group.name, group.id, 'static'))
+      panel.append(ownerTools(group.name, group.id, 'static'))
     }
     if (!group) {
       const note = document.createElement('p')
@@ -2896,6 +3109,9 @@
   async function refresh() {
     prefs = readPrefs()
     await loadGroups()
+    if (await claimOwnedGroups()) {
+      await loadGroups()
+    }
     await loadSheets()
     await loadGuildSheets()
     paint(document.getElementById('statics'))
