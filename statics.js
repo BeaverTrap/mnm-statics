@@ -1476,6 +1476,14 @@
   function paintGuildCharacters(panel, byId) {
     const cast = document.createElement('div')
     cast.className = 'static-cast guild-sheets'
+    const head = document.createElement('div')
+    head.className = 'sheet-line sheet-head'
+    for (const label of ['Name', 'Class', 'Level', 'Rank', 'Score']) {
+      const cell = document.createElement('span')
+      cell.textContent = label
+      head.append(cell)
+    }
+    cast.append(head)
     const ordered = [...guildSheets].sort((left, right) => String(left.name || '').localeCompare(String(right.name || '')))
     for (const sheet of ordered) {
       const details = document.createElement('details')
@@ -1510,9 +1518,14 @@
       const rating = sheetGearScore(sheet, byId)
       const score = document.createElement('span')
       score.className = 'sheet-score gear-' + rating.band
-      score.textContent = rating.text
+      const scoreLabel = document.createElement('span')
+      scoreLabel.className = 'sheet-score-label'
+      scoreLabel.textContent = 'Score'
+      const scoreValue = document.createElement('b')
+      scoreValue.textContent = rating.text
+      score.append(scoreLabel, scoreValue)
       const share = rating.best > 0 ? Math.round((rating.score / rating.best) * 100) : 0
-      score.title = share ? (rating.text + ', ' + share + '% of best in slot') : rating.text
+      score.title = share ? ('Score ' + rating.text + ', ' + share + '% of best in slot') : ('Score ' + rating.text)
       summary.append(name, klass, level, rank, score)
       const body = document.createElement('div')
       body.className = 'sheet-body'

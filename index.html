@@ -683,7 +683,7 @@
     }
     .sheet-line {
       display: grid;
-      grid-template-columns: minmax(8rem, 1.6fr) minmax(6rem, 1fr) 3rem minmax(5rem, 0.8fr) 4.5rem;
+      grid-template-columns: minmax(8rem, 1.6fr) minmax(6rem, 1fr) 3rem minmax(5rem, 0.8fr) minmax(7.5rem, auto);
       gap: 12px;
       align-items: baseline;
       padding: 10px 12px;
@@ -691,12 +691,35 @@
       list-style: none;
     }
     .sheet-line::-webkit-details-marker { display: none; }
+    .sheet-head {
+      cursor: default;
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding-bottom: 2px;
+    }
+    .sheet-head span:last-child { text-align: right; }
     .sheet-name { font-weight: 700; }
     .sheet-level, .sheet-score {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
       font-variant-numeric: tabular-nums;
     }
-    .sheet-score { font-weight: 700; text-align: right; }
+    .sheet-score {
+      display: inline-flex;
+      justify-content: flex-end;
+      align-items: baseline;
+      gap: 6px;
+      font-weight: 700;
+      text-align: right;
+    }
+    .sheet-score-label {
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
     .sheet-rank.is-lead { color: #86b6ff; }
     .sheet-rank.is-member { color: var(--have); }
     .sheet-body { padding: 0 12px 12px; }
@@ -897,6 +920,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=189"></script>
+  <script src="statics.js?v=190"></script>
 </body>
 </html>
