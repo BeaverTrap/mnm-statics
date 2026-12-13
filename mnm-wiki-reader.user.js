@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.11
+// @version      1.59.12
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -1555,12 +1555,12 @@
   }
 
   const arcaneNav = [
+    ['Guild', 'https://beavertrap.github.io/mnm-statics/'],
     ['Characters', 'https://arcaneledger.tools/'],
     ['Upgrades', 'https://arcaneledger.tools/upgrades'],
     ['Best in Slot', 'https://arcaneledger.tools/best-in-slot'],
     ['Camps', 'https://arcaneledger.tools/camps'],
     ['Items', 'https://arcaneledger.tools/items'],
-    ['Statics', 'https://beavertrap.github.io/mnm-statics/'],
   ]
 
   function ensureArcaneNav() {
