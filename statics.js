@@ -829,17 +829,11 @@
   function paintGuildArcane(panel, guild) {
     const block = document.createElement('section')
     block.className = 'guild-arcane'
-    const label = document.createElement('p')
-    label.className = 'static-kicker'
-    label.textContent = 'Your Arcane characters'
-    block.append(label)
     const { characters } = localRoster()
     if (characters.length === 0) {
       const note = document.createElement('p')
       note.className = 'static-note'
-      note.textContent = localSnapshot()
-        ? 'Open Arcane Ledger in this browser. This page reads that save.'
-        : 'Install the wiki skin, then open Arcane Ledger once. This page reads that save and publishes the worn gear and the have/want marks.'
+      note.textContent = 'Install the wiki skin, then open Arcane Ledger once.'
       block.append(note)
       panel.append(block)
       return
@@ -897,10 +891,7 @@
       })
       bar.append(button)
     }
-    const note = document.createElement('p')
-    note.className = 'static-note'
-    note.textContent = 'Publishing copies the worn gear and the have/want marks from Arcane. A later Arcane save updates this guild.'
-    block.append(bar, note)
+    block.append(rankLabel, bar)
     panel.append(block)
   }
 
@@ -912,23 +903,19 @@
     }
     panel.replaceChildren()
     const guild = guilds.find((row) => row.id === guildSelected)
+    const head = document.createElement('div')
+    head.className = 'guild-head'
     const title = document.createElement('h1')
     title.textContent = guild ? guild.name : 'Guild'
-    panel.append(title)
-    if (guild) {
-      panel.append(deleteButton(guild.name, guild.id, 'guild'))
-    }
+    head.append(title)
     if (!guild) {
+      panel.append(head)
       const note = document.createElement('p')
       note.className = 'static-note'
-      note.textContent = 'Create a guild, or join one with an invite code. Anyone with the code can add a character.'
+      note.textContent = 'Create a guild, or join one with an invite code.'
       panel.append(note)
       return
     }
-
-    const kicker = document.createElement('p')
-    kicker.className = 'static-kicker'
-    kicker.textContent = 'Invite code'
     const code = document.createElement('p')
     code.className = 'guild-code'
     code.textContent = guild.code
@@ -956,49 +943,10 @@
       })
     })
     invite.append(copyCode, copyLink)
-    const hint = document.createElement('p')
-    hint.className = 'static-note'
-    hint.textContent = 'Send the code. Anyone who joins publishes a character from their Arcane Ledger.'
-    panel.append(kicker, code, invite, hint)
+    head.append(code, invite, deleteButton(guild.name, guild.id, 'guild'))
+    panel.append(head)
     paintGuildArcane(panel, guild)
 
-    const needsBlock = document.createElement('section')
-    needsBlock.className = 'guild-needs'
-    const needsTitle = document.createElement('h2')
-    needsTitle.textContent = 'Who needs what'
-    needsBlock.append(needsTitle)
-    const byNeed = new Map()
-    for (const sheet of guildSheets) {
-      for (const label of sheetNeeds(sheet)) {
-        const key = label.toLowerCase()
-        let row = byNeed.get(key)
-        if (!row) {
-          row = { label, who: [] }
-          byNeed.set(key, row)
-        }
-        if (!row.who.includes(sheet.name)) {
-          row.who.push(sheet.name)
-        }
-      }
-    }
-    const needRows = [...byNeed.values()].sort((left, right) => right.who.length - left.who.length || left.label.localeCompare(right.label))
-    if (needRows.length === 0) {
-      const empty = document.createElement('p')
-      empty.className = 'static-note'
-      empty.textContent = 'Needs show up here after someone adds a character.'
-      needsBlock.append(empty)
-    } else {
-      for (const row of needRows) {
-        const line = document.createElement('p')
-        line.textContent = row.label + ' — ' + row.who.join(', ')
-        needsBlock.append(line)
-      }
-    }
-    panel.append(needsBlock)
-
-    const rosterTitle = document.createElement('h2')
-    rosterTitle.textContent = 'Roster'
-    panel.append(rosterTitle)
     if (guildSheets.length === 0) {
       const empty = document.createElement('p')
       empty.className = 'static-empty'
@@ -1010,14 +958,14 @@
     wrap.className = 'guild-table-wrap'
     const table = document.createElement('table')
     table.className = 'guild-table'
-    const head = document.createElement('thead')
+    const tableHead = document.createElement('thead')
     const headRow = document.createElement('tr')
-    for (const label of ['Name', 'Level', 'Class', 'Rank', 'Needs']) {
+    for (const label of ['Name', 'Level', 'Class', 'Rank']) {
       const cell = document.createElement('th')
       cell.textContent = label
       headRow.append(cell)
     }
-    head.append(headRow)
+    tableHead.append(headRow)
     const body = document.createElement('tbody')
     const ordered = [...guildSheets].sort((left, right) => {
       const leftRank = guildRanks.includes(left.rank) ? guildRanks.indexOf(left.rank) : guildRanks.length
@@ -1038,16 +986,10 @@
       const rank = document.createElement('td')
       rank.className = 'guild-rank'
       rank.textContent = sheet.rank || ''
-      const needs = document.createElement('td')
-      const need = document.createElement('p')
-      need.className = 'guild-need'
-      const wanted = sheetNeeds(sheet)
-      need.textContent = wanted.length ? wanted.join(', ') : ''
-      needs.append(need)
-      row.append(name, level, named, rank, needs)
+      row.append(name, level, named, rank)
       body.append(row)
     }
-    table.append(head, body)
+    table.append(tableHead, body)
     wrap.append(table)
     panel.append(wrap)
   }

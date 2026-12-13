@@ -166,20 +166,42 @@
       gap: 6px;
       margin-top: 8px;
     }
-    .guild-code {
-      margin: 0 0 8px;
-      font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 28px;
-      letter-spacing: 0.14em;
+    .guild-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      margin: 0 0 12px;
     }
+    .guild-head h1 { margin: 0; }
+    .guild-code {
+      margin: 0;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 16px;
+      letter-spacing: 0.12em;
+    }
+    .guild-head .static-delete { margin: 0 0 0 auto; }
     .guild-invite {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 8px;
-      margin: 0 0 18px;
+      margin: 0;
     }
-    .guild-arcane { margin: 0 0 22px; max-width: 640px; }
+    .guild-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(220px, 0.7fr);
+      gap: 28px;
+      align-items: start;
+    }
+    .guild-arcane {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px;
+      margin: 0 0 14px;
+      max-width: none;
+    }
     .guild-arcane label {
       display: flex;
       flex-direction: column;
@@ -227,7 +249,8 @@
     }
     .guild-form textarea { min-height: 88px; resize: vertical; }
     .guild-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .guild-needs { margin: 0 0 18px; }
+    .guild-needs { margin: 0; }
+    .guild-needs h2 { font-size: 18px; }
     .guild-needs p { margin: 0 0 6px; }
     .guild-roster {
       display: flex;
@@ -620,6 +643,7 @@
       #statics { grid-template-columns: 1fr; }
       .static-side { border-right: 0; border-bottom: 1px solid var(--line); }
       .static-status { left: 16px; }
+      .guild-split { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -705,6 +729,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=174"></script>
+  <script src="statics.js?v=176"></script>
 </body>
 </html>
