@@ -204,39 +204,69 @@
     return typeof existing === 'string' && existing.length >= 16 ? existing : ''
   }
 
-  function secretFor(id) {
-    const snap = localSnapshot()
-    const existing = savedSecret(snap, id)
-    if (existing) {
-      return existing
+  function storedPageSecret(id) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(secretKey) || '{}')
+      if (saved && typeof saved[id] === 'string' && saved[id].length >= 16) {
+        return saved[id]
+      }
+    } catch {
+      /* This browser has no saved sheet key. */
     }
-    if (snap) {
-      askSkin({ type: 'secret', id })
-      const created = savedSecret(localSnapshot(), id)
-      if (created) {
-        return created
+    return ''
+  }
+
+  function secretCandidates(id) {
+    const list = []
+    const add = (value) => {
+      if (typeof value === 'string' && value.length >= 16 && !list.includes(value)) {
+        list.push(value)
       }
     }
+    add(storedPageSecret(id))
+    add(savedSecret(localSnapshot(), id))
     const bridge = liveBridge()
     if (bridge && typeof bridge.secret === 'function') {
       try {
-        return bridge.secret(id)
+        add(bridge.secret(id))
       } catch {
-        /* fall through */
+        /* The installed skin cannot answer from this page. */
       }
     }
+    return list
+  }
+
+  function keepSecret(id, secret) {
     let saved = {}
     try {
       saved = JSON.parse(localStorage.getItem(secretKey) || '{}')
     } catch {
       saved = {}
     }
-    if (typeof saved[id] === 'string' && saved[id].length >= 16) {
-      return saved[id]
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      saved = {}
+    }
+    saved[id] = secret
+    localStorage.setItem(secretKey, JSON.stringify(saved))
+    askSkin({ type: 'secret', id, secret })
+  }
+
+  function secretFor(id) {
+    const found = secretCandidates(id)
+    if (found.length > 0) {
+      return found[0]
+    }
+    const snap = localSnapshot()
+    if (snap) {
+      askSkin({ type: 'secret', id })
+      const created = savedSecret(localSnapshot(), id)
+      if (created) {
+        keepSecret(id, created)
+        return created
+      }
     }
     const next = crypto.randomUUID()
-    saved[id] = next
-    localStorage.setItem(secretKey, JSON.stringify(saved))
+    keepSecret(id, next)
     return next
   }
 
@@ -1804,21 +1834,38 @@
         marks[String(id)] = mark
       }
     }
-    await api('/rest/v1/rpc/publish_sheet', {
-      method: 'POST',
-      headers: roomHeaders(),
-      body: JSON.stringify({
-        p_static_id: groupId,
-        p_character_id: character.id,
-        p_name: character.name,
-        p_class: character.class,
-        p_level: Number(character.level) || 1,
-        p_wearing: wearing,
-        p_marks: marks,
-        p_secret: secretFor(character.id),
-        p_rank: guildRanks.includes(rank) ? rank : '',
-      }),
-    })
+    const body = {
+      p_static_id: groupId,
+      p_character_id: character.id,
+      p_name: character.name,
+      p_class: character.class,
+      p_level: Number(character.level) || 1,
+      p_wearing: wearing,
+      p_marks: marks,
+      p_rank: guildRanks.includes(rank) ? rank : '',
+    }
+    const secrets = secretCandidates(character.id)
+    if (secrets.length === 0) {
+      secrets.push(secretFor(character.id))
+    }
+    let lastError = null
+    for (const secret of secrets) {
+      try {
+        await api('/rest/v1/rpc/publish_sheet', {
+          method: 'POST',
+          headers: roomHeaders(),
+          body: JSON.stringify({ ...body, p_secret: secret }),
+        })
+        keepSecret(character.id, secret)
+        return
+      } catch (error) {
+        lastError = error
+        if (!/owned by someone else/i.test(error.message)) {
+          throw error
+        }
+      }
+    }
+    throw lastError || new Error('Could not update ' + character.name + '.')
   }
 
   function campsFor(byId) {
