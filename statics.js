@@ -77,7 +77,8 @@
   let sheets = []
   let guildSheets = []
   let guildSelected = ''
-  let guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+  let guildDraft = { name: '', class: '', level: '', rank: 'Member', needs: '', editing: '' }
+  const guildRanks = ['Leader', 'Officer', 'Member']
   const guildMark = /^G\|([A-Z0-9]{6})\|(.+)$/
   let itemIndex = {}
   let classWeights = {}
@@ -648,7 +649,7 @@
     }
     const rows = await api(
       '/rest/v1/sheets?static_id=eq.' + encodeURIComponent(guildSelected)
-      + '&select=character_id,name,class,level,wearing,marks,updated_at&order=name.asc',
+      + '&select=character_id,name,class,level,rank,wearing,marks,updated_at&order=name.asc',
       { headers: roomHeaders() },
     )
     guildSheets = Array.isArray(rows) ? rows : []
@@ -675,7 +676,7 @@
       deleteGroup(id).then(() => {
         if (kind === 'guild' && guildSelected === id) {
           writeGuildSelected('')
-          guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+          guildDraft = { name: '', class: '', level: '', rank: 'Member', needs: '', editing: '' }
         }
         if (kind === 'static' && prefs.selected === id) {
           prefs.selected = ''
@@ -792,7 +793,7 @@
       button.textContent = guild.name
       button.addEventListener('click', () => {
         writeGuildSelected(guild.id)
-        guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+        guildDraft = { name: '', class: '', level: '', rank: 'Member', needs: '', editing: '' }
         setStatus('')
         refresh().catch((error) => setStatus(error.message))
       })
@@ -898,6 +899,20 @@
     levelInput.value = guildDraft.level
     levelLabel.append(levelInput)
 
+    const rankLabel = document.createElement('label')
+    rankLabel.textContent = 'Rank'
+    const rankSelect = document.createElement('select')
+    rankSelect.name = 'rank'
+    rankSelect.required = true
+    for (const rank of guildRanks) {
+      const option = document.createElement('option')
+      option.value = rank
+      option.textContent = rank
+      rankSelect.append(option)
+    }
+    rankSelect.value = guildRanks.includes(guildDraft.rank) ? guildDraft.rank : 'Member'
+    rankLabel.append(rankSelect)
+
     const needsLabel = document.createElement('label')
     needsLabel.textContent = 'Needs, one item per line'
     const needsInput = document.createElement('textarea')
@@ -910,6 +925,7 @@
         name: nameInput.value,
         class: classSelect.value,
         level: levelInput.value,
+        rank: rankSelect.value,
         needs: needsInput.value,
         editing: guildDraft.editing,
       }
@@ -917,6 +933,7 @@
     nameInput.addEventListener('input', rememberDraft)
     classSelect.addEventListener('change', rememberDraft)
     levelInput.addEventListener('input', rememberDraft)
+    rankSelect.addEventListener('change', rememberDraft)
     needsInput.addEventListener('input', rememberDraft)
 
     const actions = document.createElement('div')
@@ -930,12 +947,12 @@
       cancel.type = 'button'
       cancel.textContent = 'Cancel'
       cancel.addEventListener('click', () => {
-        guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+        guildDraft = { name: '', class: '', level: '', rank: 'Member', needs: '', editing: '' }
         paintGuild()
       })
       actions.append(cancel)
     }
-    form.append(nameLabel, classLabel, levelLabel, needsLabel, actions)
+    form.append(nameLabel, classLabel, levelLabel, rankLabel, needsLabel, actions)
     form.addEventListener('submit', (event) => {
       event.preventDefault()
       rememberDraft()
@@ -951,6 +968,10 @@
       }
       if (!(level >= 1 && level <= 60)) {
         setStatus('Level needs to be from 1 to 60.')
+        return
+      }
+      if (!guildRanks.includes(guildDraft.rank)) {
+        setStatus('Pick a rank.')
         return
       }
       const guildId = guild.id
@@ -977,10 +998,14 @@
             p_wearing: {},
             p_marks: marks,
             p_secret: secretFor(characterId),
+            p_rank: guildDraft.rank,
           }),
         }).then(() => {
           rememberGuildChar(guildId, characterId)
-          guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+          guildDraft = { name: '', class: '', level: '', rank: 'Member', needs: '', editing: '' }
+          if (document.activeElement && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur()
+          }
           setStatus(name + ' is on this guild.')
           return refresh()
         })
@@ -1036,27 +1061,44 @@
       return
     }
     const owned = new Set(ownedGuildChars(guild.id))
-    const roster = document.createElement('div')
-    roster.className = 'guild-roster'
-    for (const sheet of guildSheets) {
-      const card = document.createElement('article')
-      card.className = 'guild-row'
-      const heading = document.createElement('h2')
-      const named = className[sheet.class] || sheet.class || ''
-      heading.textContent = sheet.name + ' · ' + named + ' ' + sheet.level
-      card.append(heading)
-      const needs = sheetNeeds(sheet)
+    const wrap = document.createElement('div')
+    wrap.className = 'guild-table-wrap'
+    const table = document.createElement('table')
+    table.className = 'guild-table'
+    const head = document.createElement('thead')
+    const headRow = document.createElement('tr')
+    for (const label of ['Name', 'Level', 'Class', 'Rank', 'Needs']) {
+      const cell = document.createElement('th')
+      cell.textContent = label
+      headRow.append(cell)
+    }
+    head.append(headRow)
+    const body = document.createElement('tbody')
+    const ordered = [...guildSheets].sort((left, right) => {
+      const leftRank = guildRanks.includes(left.rank) ? guildRanks.indexOf(left.rank) : guildRanks.length
+      const rightRank = guildRanks.includes(right.rank) ? guildRanks.indexOf(right.rank) : guildRanks.length
+      return (leftRank - rightRank)
+        || (Math.trunc(Number(right.level) || 0) - Math.trunc(Number(left.level) || 0))
+        || String(left.name || '').localeCompare(String(right.name || ''))
+    })
+    for (const sheet of ordered) {
+      const row = document.createElement('tr')
+      row.classList.toggle('is-member', sheet.rank === 'Member')
+      const name = document.createElement('td')
+      name.textContent = sheet.name
+      const level = document.createElement('td')
+      level.textContent = String(sheet.level)
+      const named = document.createElement('td')
+      named.textContent = className[sheet.class] || sheet.class || ''
+      const rank = document.createElement('td')
+      rank.className = 'guild-rank'
+      rank.textContent = sheet.rank || ''
+      const needs = document.createElement('td')
       const need = document.createElement('p')
       need.className = 'guild-need'
-      need.textContent = needs.length ? ('Needs ' + needs.join(', ')) : 'No needs listed'
-      card.append(need)
-      const when = whenLabel(sheet.updated_at)
-      if (when) {
-        const time = document.createElement('p')
-        time.className = 'static-when'
-        time.textContent = 'Updated ' + when
-        card.append(time)
-      }
+      const wanted = sheetNeeds(sheet)
+      need.textContent = wanted.length ? wanted.join(', ') : ''
+      needs.append(need)
       if (owned.has(sheet.character_id)) {
         const edit = document.createElement('button')
         edit.type = 'button'
@@ -1067,7 +1109,8 @@
             name: sheet.name || '',
             class: sheet.class || '',
             level: String(sheet.level || ''),
-            needs: sheetNeeds(sheet).join('\n'),
+            rank: guildRanks.includes(sheet.rank) ? sheet.rank : 'Member',
+            needs: wanted.join('\n'),
             editing: sheet.character_id,
           }
           paintGuild()
@@ -1076,11 +1119,14 @@
             field.focus()
           }
         })
-        card.append(edit)
+        needs.append(edit)
       }
-      roster.append(card)
+      row.append(name, level, named, rank, needs)
+      body.append(row)
     }
-    panel.append(roster)
+    table.append(head, body)
+    wrap.append(table)
+    panel.append(wrap)
   }
 
   async function loadSheets() {
@@ -1845,7 +1891,7 @@
       }
       createGuild(name).then(() => {
         input.value = ''
-        guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+        guildDraft = { name: '', class: '', level: '', rank: 'Member', needs: '', editing: '' }
         setStatus('Guild created. Share the invite code.')
         return refresh()
       }).catch((error) => {
@@ -1862,7 +1908,7 @@
           return
         }
         input.value = ''
-        guildDraft = { name: '', class: '', level: '', needs: '', editing: '' }
+        guildDraft = { name: '', class: '', level: '', rank: 'Member', needs: '', editing: '' }
         setStatus('')
         showTab('guild')
         return refresh()

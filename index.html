@@ -222,6 +222,29 @@
     .guild-row h2 { margin: 0; font-size: 20px; }
     .guild-need { margin: 4px 0 0; color: var(--want); }
     .guild-row .static-copy { margin-top: 6px; }
+    .guild-table-wrap { overflow-x: auto; margin: 0 0 8px; }
+    .guild-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15px;
+    }
+    .guild-table th, .guild-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+    .guild-table th {
+      color: var(--muted);
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 400;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .guild-table .guild-rank { color: #86b6ff; white-space: nowrap; }
+    .guild-table tr.is-member .guild-rank { color: var(--have); }
+    .guild-table .guild-need { margin: 0; }
     .static-levels {
       margin: 0 0 18px;
       padding: 12px;
@@ -661,6 +684,6 @@
     </main>
     <p class="static-status" role="status"></p>
   </div>
-  <script src="statics.js?v=172"></script>
+  <script src="statics.js?v=173"></script>
 </body>
 </html>
