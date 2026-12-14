@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.22
+// @version      1.59.23
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.22'
+  const skinVersion = '1.59.23'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -34,8 +34,9 @@
   const olderCopy = Boolean(page.__mmWikiReaderInstalled)
   page.__mmWikiReaderInstalled = true
   page.__mmWikiReaderVersion = skinVersion
-  if (olderCopy && page.location.hostname === 'monstersandmemories.wiki') {
+    if (olderCopy && page.location.hostname === 'monstersandmemories.wiki') {
     const bootGuild = () => {
+      startArcaneCatalogSync()
       refreshGuildNeeds(true)
       page.setInterval(() => {
         refreshGuildNeeds()
@@ -3099,10 +3100,11 @@
       if (!slots.has(String(position).replace(/\d+$/, ''))) {
         continue
       }
-      const other = byId[String(id)]
-      if (other) {
-        worn.push(other)
+      if (id == null || id === '' || Number(id) === 0) {
+        continue
       }
+      const other = byId[String(id)]
+      worn.push(other || { i: Number(id), n: '', t: null, missing: true })
     }
     return worn
   }
@@ -3321,9 +3323,13 @@
       chat.push({ kind: 'text', text: 'That slot is empty.' })
       chat.push({ kind: 'stats', rows: statDelta(item.t, null) })
     } else {
-      for (const other of worn) {
+      const known = worn.filter((other) => !other.missing)
+      for (const other of known) {
         chat.push({ kind: 'against', name: other.n })
         chat.push({ kind: 'stats', rows: statDelta(item.t, other.t) })
+      }
+      if (!known.length) {
+        chat.push({ kind: 'text', text: 'That slot is filled. The gear list is catching up.' })
       }
     }
     paintChat(chat)
@@ -5235,14 +5241,21 @@ function gmHeader(response, name) {
   return match ? match[1].trim() : ''
 }
 
-function gmGet(url, headers) {
+function gmGet(url, headers, asBuffer) {
   return new Promise((resolve) => {
-    GM_xmlhttpRequest({
+    const job = {
       method: 'GET',
       url,
       headers,
       timeout: 60000,
       onload(response) {
+        try {
+          if (asBuffer && response.response && response.response.byteLength != null) {
+            response.responseText = new TextDecoder('utf-8').decode(response.response)
+          }
+        } catch {
+          /* Keep responseText when the buffer cannot be decoded. */
+        }
         resolve(response)
       },
       onerror() {
@@ -5251,7 +5264,11 @@ function gmGet(url, headers) {
       ontimeout() {
         resolve(null)
       },
-    })
+    }
+    if (asBuffer) {
+      job.responseType = 'arraybuffer'
+    }
+    GM_xmlhttpRequest(job)
   })
 }
 
@@ -5265,7 +5282,10 @@ async function pullArcaneJson(url, stampKey) {
   if (stored) {
     headers['If-None-Match'] = stored
   }
-  const response = await gmGet(url, headers)
+  let response = await gmGet(url, headers, true)
+  if (!response || response.status === 200 && !response.responseText) {
+    response = await gmGet(url, headers, false)
+  }
   if (!response || response.status === 304) {
     return null
   }
@@ -5307,53 +5327,58 @@ async function syncArcaneCatalog() {
       changed = true
     }
     const items = await pullArcaneJson('https://arcaneledger.tools/data/items.json', 'arcane-items-etag')
-    if (items) {
+    if (items && Array.isArray(items.json.items) && items.json.items.length > 1000) {
       const byId = {}
       const byName = {}
       const byNpc = {}
       for (const item of items.json.items || []) {
-        const id = String(item.id)
-        const row = {
-          i: item.id,
-          n: item.name,
-          s: item.slots || [],
-          t: item.stats || {},
-          c: Array.isArray(item.classes) && item.classes.length >= 18 ? '*' : item.classes || [],
-          z: (item.drops || []).slice(0, 3).map((drop) => [drop.npc, drop.zone]),
-        }
-        if (Number.isFinite(item.level)) {
-          row.l = item.level
-        }
-        if (item.dmg && item.delay) {
-          row.d = item.dmg
-          row.y = item.delay
-        }
-        if (item.twoHand) {
-          row.h = true
-        }
-        if (item.weapon) {
-          row.w = item.weapon
-        }
-        if (Array.isArray(item.flags) && (item.flags.includes('Lore') || item.flags.includes('Unique'))) {
-          row.u = true
-        }
-        if (item.instruments) {
-          row.m = item.instruments
-        }
-        byId[id] = row
-        const key = arcaneNpcKey(item.name)
-        if (key && !byName[key]) {
-          byName[key] = item.id
-        }
-        for (const drop of item.drops || []) {
-          const npc = arcaneNpcKey(drop.npc)
-          if (!npc) {
-            continue
+        try {
+          const id = String(item.id)
+          const drops = Array.isArray(item.drops) ? item.drops : []
+          const row = {
+            i: item.id,
+            n: item.name,
+            s: item.slots || [],
+            t: item.stats || {},
+            c: Array.isArray(item.classes) && item.classes.length >= 18 ? '*' : item.classes || [],
+            z: drops.slice(0, 3).map((drop) => [drop && drop.npc, drop && drop.zone]),
           }
-          const list = byNpc[npc] || (byNpc[npc] = [])
-          if (!list.includes(item.id)) {
-            list.push(item.id)
+          if (Number.isFinite(item.level)) {
+            row.l = item.level
           }
+          if (item.dmg && item.delay) {
+            row.d = item.dmg
+            row.y = item.delay
+          }
+          if (item.twoHand) {
+            row.h = true
+          }
+          if (item.weapon) {
+            row.w = item.weapon
+          }
+          if (Array.isArray(item.flags) && (item.flags.includes('Lore') || item.flags.includes('Unique'))) {
+            row.u = true
+          }
+          if (item.instruments) {
+            row.m = item.instruments
+          }
+          byId[id] = row
+          const key = arcaneNpcKey(item.name)
+          if (key && !byName[key]) {
+            byName[key] = item.id
+          }
+          for (const drop of drops) {
+            const npc = arcaneNpcKey(drop && drop.npc)
+            if (!npc) {
+              continue
+            }
+            const list = byNpc[npc] || (byNpc[npc] = [])
+            if (!list.includes(item.id)) {
+              list.push(item.id)
+            }
+          }
+        } catch {
+          /* One bad item does not throw away the rest of the catalog. */
         }
       }
       GM_setValue('arcane-byId', byId)
