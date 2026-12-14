@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.16
+// @version      1.59.17
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,13 +24,31 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
+  const skinVersion = '1.59.17'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
-  if (page.__mmWikiReaderInstalled) {
+  if (page.__mmWikiReaderVersion === skinVersion) {
     return
   }
+  const olderCopy = Boolean(page.__mmWikiReaderInstalled)
   page.__mmWikiReaderInstalled = true
+  page.__mmWikiReaderVersion = skinVersion
+  if (olderCopy && page.location.hostname === 'monstersandmemories.wiki') {
+    const bootGuild = () => {
+      refreshGuildNeeds(true)
+      page.setInterval(() => {
+        refreshGuildNeeds()
+        paintGuildOnBar()
+      }, 2000)
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bootGuild, { once: true })
+    } else {
+      bootGuild()
+    }
+    return
+  }
 
   const staticPage = (page.location.hostname === '127.0.0.1' && /\/statics\.html$/.test(page.location.pathname))
     || (page.location.hostname === 'beavertrap.github.io' && page.location.pathname.startsWith('/mnm-statics'))
@@ -4397,6 +4415,77 @@ function guildSheetRows(sheets) {
   })).filter((row) => row.id && row.name)
 }
 
+function paintGuildOnBar() {
+  const box = document.getElementById('mm-chars')
+  const saved = GM_getValue('guild-wiki-cache', null)
+  if (!box || !saved || typeof saved !== 'object' || !Array.isArray(saved.guilds) || saved.guilds.length === 0) {
+    return
+  }
+  const guildId = typeof saved.guildId === 'string' ? saved.guildId : ''
+  const sheets = Array.isArray(saved.sheets) ? saved.sheets : []
+  const signature = `${guildId}|${sheets.map((row) => row.id).join(',')}`
+  const hasGuild = [...box.querySelectorAll('.mm-who')].some((node) => node.textContent === 'Guild')
+  if (hasGuild && box.dataset.guild === signature) {
+    return
+  }
+  box.dataset.guild = signature
+  if (hasGuild) {
+    return
+  }
+  box.querySelectorAll('[data-mm-guild]').forEach((node) => node.remove())
+  const labels = { ARC: 'Archer', BRD: 'Bard', BST: 'Beastmaster', CLR: 'Cleric', DRU: 'Druid', ELE: 'Elementalist', ENC: 'Enchanter', MNK: 'Monk', NEC: 'Necromancer', PAL: 'Paladin', RAN: 'Ranger', ROG: 'Rogue', SHM: 'Shaman', WAR: 'Warrior', WIZ: 'Wizard' }
+  const row = document.createElement('div')
+  row.className = 'mm-static'
+  row.dataset.mmGuild = '1'
+  const label = document.createElement('span')
+  label.className = 'mm-who'
+  label.textContent = 'Guild'
+  row.append(label)
+  for (const guild of saved.guilds) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = guild.name
+    if (guild.id === guildId) {
+      button.classList.add('mm-on')
+    }
+    button.addEventListener('click', () => {
+      GM_setValue('guild-selected', guild.id)
+      box.dataset.guild = ''
+      box.dataset.sig = ''
+      refreshGuildNeeds(true)
+    })
+    row.append(button)
+  }
+  const members = document.createElement('div')
+  members.className = 'mm-static'
+  members.dataset.mmGuild = '1'
+  const memberLabel = document.createElement('span')
+  memberLabel.className = 'mm-who'
+  memberLabel.textContent = 'Members'
+  members.append(memberLabel)
+  for (const person of sheets) {
+    if (!person || !person.name) {
+      continue
+    }
+    const button = document.createElement('button')
+    button.type = 'button'
+    const named = labels[person.class] || person.class || ''
+    button.textContent = named ? `${person.name} · ${named} ${person.level}` : person.name
+    button.addEventListener('click', () => {
+      GM_setValue('arcane-view', person.id)
+      const gear = document.getElementById('mm-gear')
+      if (gear) {
+        gear.dataset.sig = ''
+      }
+      box.dataset.sig = ''
+      box.dataset.guild = ''
+    })
+    members.append(button)
+  }
+  box.prepend(members)
+  box.prepend(row)
+}
+
 function rememberGuildSheets(guilds, guildId, sheets) {
   const people = guildSheetRows(sheets)
   GM_setValue('guild-wiki-cache', {
@@ -4411,6 +4500,7 @@ function rememberGuildSheets(guilds, guildId, sheets) {
   target.__mmGuildReady = true
   target.__mmGuildSheets = people
   target.dispatchEvent(new CustomEvent('mm-statics'))
+  paintGuildOnBar()
 }
 
 function refreshGuildNeeds(force) {
@@ -4439,37 +4529,46 @@ function refreshGuildNeeds(force) {
   }
   const pageJson = (url) => new Promise((resolve, reject) => {
     const id = 'mmg' + Math.random().toString(36).slice(2)
-    const target = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
+    const node = document.createElement('div')
+    node.id = id
+    node.hidden = true
+    document.documentElement.appendChild(node)
     let settled = false
-    const settle = (ok, value) => {
+    const finish = (ok, value) => {
       if (settled) {
         return
       }
       settled = true
-      target.removeEventListener('message', onMessage)
+      observer.disconnect()
+      node.remove()
       if (ok) {
         resolve(value)
       } else {
         reject(value)
       }
     }
-    const onMessage = (event) => {
-      const data = event && event.data
-      if (!data || data.mmFetch !== id) {
+    const observer = new MutationObserver(() => {
+      if (node.dataset.done !== '1') {
         return
       }
-      if (data.ok && Array.isArray(data.body)) {
-        settle(true, data.body)
-      } else {
-        settle(false, new Error(data.error || 'guild request failed'))
+      let body = null
+      try {
+        body = JSON.parse(node.textContent || 'null')
+      } catch {
+        body = null
       }
-    }
-    target.addEventListener('message', onMessage)
+      if (node.dataset.ok === '1' && Array.isArray(body)) {
+        finish(true, body)
+      } else {
+        finish(false, new Error(node.dataset.error || 'guild request failed'))
+      }
+    })
+    observer.observe(node, { attributes: true, attributeFilter: ['data-done'] })
     const script = document.createElement('script')
-    script.textContent = `fetch(${JSON.stringify(url)},{headers:{apikey:${JSON.stringify(staticRoomKey)},Authorization:${JSON.stringify('Bearer ' + staticRoomKey)},Accept:'application/json'}}).then(function(res){return res.text().then(function(text){var body=null;try{body=JSON.parse(text)}catch(e){body=null}window.postMessage({mmFetch:${JSON.stringify(id)},ok:res.ok&&Array.isArray(body),body:body,error:res.ok?'':'HTTP '+res.status},'*')})}).catch(function(err){window.postMessage({mmFetch:${JSON.stringify(id)},ok:false,error:String(err)},'*')})`
-    ;(document.documentElement || document.head).appendChild(script)
+    script.textContent = `fetch(${JSON.stringify(url)},{headers:{apikey:${JSON.stringify(staticRoomKey)},Authorization:${JSON.stringify('Bearer ' + staticRoomKey)},Accept:'application/json'}}).then(function(res){return res.text().then(function(text){var n=document.getElementById(${JSON.stringify(id)});if(!n)return;n.textContent=text;n.dataset.ok=res.ok?'1':'0';n.dataset.error=res.ok?'':'HTTP '+res.status;n.dataset.done='1'})}).catch(function(err){var n=document.getElementById(${JSON.stringify(id)});if(!n)return;n.dataset.ok='0';n.dataset.error=String(err);n.dataset.done='1'})`
+    document.documentElement.appendChild(script)
     script.remove()
-    setTimeout(() => settle(false, new Error('timeout')), 12000)
+    setTimeout(() => finish(false, new Error('timeout')), 12000)
   })
   const gmJson = (url) => new Promise((resolve, reject) => {
     GM_xmlhttpRequest({
