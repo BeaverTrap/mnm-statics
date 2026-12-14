@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.25
+// @version      1.59.26
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.25'
+  const skinVersion = '1.59.26'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -5468,9 +5468,9 @@ function saveItemCatalog(json, etag) {
 
 async function loadItemCatalog() {
   const url = 'https://arcaneledger.tools/data/items.json?fresh=' + Date.now()
-  if (page.location.hostname === 'arcaneledger.tools') {
+  if (page.location.hostname === 'arcaneledger.tools' && typeof page.fetch === 'function') {
     try {
-      const response = await fetch(url, { cache: 'no-store' })
+      const response = await page.fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20000) })
       if (response.ok) {
         return { json: await response.json(), etag: response.headers.get('etag') || '' }
       }
