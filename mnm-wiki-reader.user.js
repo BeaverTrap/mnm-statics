@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.18
+// @version      1.59.19
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.18'
+  const skinVersion = '1.59.19'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -280,6 +280,23 @@
     }
     html.mm-reader .mm-hunt-note .mm-want { color: #cfa64e; }
     html.mm-reader .mm-hunt-note .mm-up { color: #86b6ff; }
+    #mm-farm-gear {
+      margin: 18px 0 8px;
+      padding: 12px 14px;
+      background: hsl(var(--card));
+      border: 1px solid hsl(var(--border));
+    }
+    #mm-farm-gear h2 { margin: 0 0 4px; font-size: 1.15rem; }
+    #mm-farm-gear .mm-farm-note { margin: 0 0 12px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-farm-gear h3 { margin: 14px 0 6px; font-size: 1rem; }
+    #mm-farm-gear h3 a { color: hsl(var(--primary)); }
+    #mm-farm-gear .mm-farm-npc { margin: 8px 0 2px; font-size: 14px; }
+    #mm-farm-gear .mm-farm-npc a { color: hsl(var(--foreground)); }
+    #mm-farm-gear .mm-farm-level { margin-left: 6px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+    #mm-farm-gear ul { margin: 0 0 4px 18px; padding: 0; }
+    #mm-farm-gear li { margin: 2px 0; }
+    #mm-farm-gear li a { color: hsl(var(--primary)); }
+    #mm-farm-gear .mm-up { margin-left: 6px; color: #86b6ff; font-size: 12px; }
     html.mm-reader .mm-grade {
       margin-left: 6px;
       font: 11px/1 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -1999,6 +2016,245 @@
   }
 
   let conWatch = false
+  const zoneGearCache = new Map()
+  let zoneGearBusy = false
+
+  function farmingLevel() {
+    const controls = findLeveling()
+    return controls ? clampLevel(controls.level.value) : 1
+  }
+
+  function className(code) {
+    const names = {
+      ARC: 'Archer', BRD: 'Bard', BST: 'Beastmaster', CLR: 'Cleric', DRU: 'Druid',
+      ELE: 'Elementalist', ENC: 'Enchanter', FTR: 'Fighter', INQ: 'Inquisitor', MNK: 'Monk',
+      NEC: 'Necromancer', PAL: 'Paladin', RNG: 'Ranger', ROG: 'Rogue', SHD: 'Shadow Knight',
+      SHM: 'Shaman', SPB: 'Spellblade', WIZ: 'Wizard',
+    }
+    return names[code] || code || ''
+  }
+
+  function levelingClassCode() {
+    const controls = findLeveling()
+    if (!controls) {
+      return ''
+    }
+    const value = controls.klass.value
+    const found = Object.entries(wikiClass).find(([, slug]) => slug === value)
+    return found ? found[0] : ''
+  }
+
+  function characterForClass(code) {
+    const { characters, character } = arcaneRoster()
+    if (character && (!code || character.class === code)) {
+      return character
+    }
+    return characters.find((row) => row.class === code) || null
+  }
+
+  function levelPair(text) {
+    const nums = String(text || '').match(/\d+/g)
+    if (!nums) {
+      return null
+    }
+    return { low: Number(nums[0]), high: Number(nums[nums.length - 1]) }
+  }
+
+  function dropLabel(drop) {
+    if (typeof drop === 'string') {
+      return drop.trim()
+    }
+    if (!drop || typeof drop !== 'object') {
+      return ''
+    }
+    const nested = drop.item && typeof drop.item === 'object' ? drop.item : null
+    return String(drop.item_name || drop.name || (nested && (nested.item_name || nested.name)) || '').trim()
+  }
+
+  function pageZones() {
+    const zones = []
+    const seen = new Set()
+    for (const link of document.querySelectorAll('main a[href^="/zones/"]')) {
+      const slug = (link.getAttribute('href') || '').replace(/^\/zones\//, '').split(/[?#]/)[0]
+      if (!slug || slug.includes('/') || seen.has(slug)) {
+        continue
+      }
+      seen.add(slug)
+      zones.push({ slug, name: link.textContent.replace(/\s+/g, ' ').trim() || slug })
+      if (zones.length >= 12) {
+        break
+      }
+    }
+    return zones
+  }
+
+  function paintFarmGear() {
+    if (page.location.pathname !== '/leveling') {
+      const stale = document.getElementById('mm-farm-gear')
+      if (stale) {
+        stale.remove()
+      }
+      return
+    }
+    const heading = [...document.querySelectorAll('main h2')].find((node) => /^your route/i.test(node.textContent.trim()))
+    if (!heading || !heading.parentElement) {
+      return
+    }
+    let box = document.getElementById('mm-farm-gear')
+    if (!box) {
+      box = document.createElement('section')
+      box.id = 'mm-farm-gear'
+      box.setAttribute('aria-label', 'Gear')
+    }
+    if (box.nextElementSibling !== heading) {
+      heading.parentElement.insertBefore(box, heading)
+    }
+    const farm = farmingLevel()
+    const you = storedYouLevel() || farm
+    const code = levelingClassCode()
+    const character = characterForClass(code)
+    const zones = pageZones()
+    const data = readGear()
+    const signature = `${farm}|${you}|${code}|${character ? character.id : ''}|${zones.map((zone) => zone.slug).join(',')}|${data.rev}|${zones.filter((zone) => zoneGearCache.has(zone.slug)).length}`
+    if (box.dataset.sig === signature) {
+      return
+    }
+    const missing = zones.filter((zone) => !zoneGearCache.has(zone.slug))
+    if (missing.length) {
+      if (!zoneGearBusy) {
+        zoneGearBusy = true
+        Promise.all(missing.map((zone) => fetch(`/api/zones/${encodeURIComponent(zone.slug)}`)
+          .then((res) => (res.ok ? res.json() : null))
+          .then((json) => [zone.slug, json])
+          .catch(() => [zone.slug, null])))
+          .then((rows) => {
+            for (const [slug, json] of rows) {
+              zoneGearCache.set(slug, json)
+            }
+            zoneGearBusy = false
+            const live = document.getElementById('mm-farm-gear')
+            if (live) {
+              live.dataset.sig = ''
+            }
+            paintFarmGear()
+          })
+      }
+      if (!box.childElementCount) {
+        const title = document.createElement('h2')
+        title.textContent = 'Gear'
+        box.append(title)
+      }
+      return
+    }
+    box.dataset.sig = signature
+    box.replaceChildren()
+    const title = document.createElement('h2')
+    title.textContent = 'Gear'
+    const note = document.createElement('p')
+    note.className = 'mm-farm-note'
+    const who = character ? `${character.name} · ${className(character.class)} ${character.level}` : 'this class'
+    note.textContent = `Upgrades for ${who}. Camps at level ${farm} and under, however far down. Colors against level ${you}.`
+    box.append(title, note)
+    if (!character) {
+      const empty = document.createElement('p')
+      empty.className = 'mm-farm-note'
+      empty.textContent = 'Pick a character and the upgrades from these camps show up here.'
+      box.append(empty)
+      return
+    }
+    const weights = weightsFor(character, data.classWeights)
+    const byId = data.byId || {}
+    const byName = data.byName || {}
+    let any = false
+    for (const zone of zones) {
+      const payload = zoneGearCache.get(zone.slug)
+      const named = payload && Array.isArray(payload.named) ? payload.named : []
+      const camps = []
+      for (const row of named) {
+        const npc = row && row.npc ? row.npc : row
+        const pair = npc && levelPair(npc.level)
+        if (!npc || !npc.name || !pair || pair.high > farm) {
+          continue
+        }
+        const drops = Array.isArray(row.drops) ? row.drops : []
+        const gear = []
+        const seenItem = new Set()
+        for (const drop of drops) {
+          const label = dropLabel(drop)
+          const id = byName[gearName(label)]
+          const item = id == null ? null : byId[String(id)]
+          if (!label || !item || seenItem.has(String(item.i))) {
+            continue
+          }
+          if (code && !itemWears(item, code)) {
+            continue
+          }
+          if (!code && !itemWears(item, character.class)) {
+            continue
+          }
+          if (item.l && Number(item.l) > you) {
+            continue
+          }
+          const result = bestGain(item, character, byId, weights)
+          if (!result || result.worn || !(result.gain > 0)) {
+            continue
+          }
+          seenItem.add(String(item.i))
+          gear.push({ name: item.n || label, gain: result.gain })
+        }
+        if (!gear.length) {
+          continue
+        }
+        gear.sort((left, right) => right.gain - left.gain || left.name.localeCompare(right.name))
+        camps.push({ name: npc.name, level: npc.level, pair, gear: gear.slice(0, 6) })
+      }
+      if (!camps.length) {
+        continue
+      }
+      any = true
+      camps.sort((left, right) => left.pair.high - right.pair.high || left.name.localeCompare(right.name))
+      const zoneTitle = document.createElement('h3')
+      const zoneLink = document.createElement('a')
+      zoneLink.href = `/zones/${zone.slug}`
+      zoneLink.textContent = zone.name
+      zoneTitle.append(zoneLink)
+      box.append(zoneTitle)
+      for (const camp of camps) {
+        const line = document.createElement('div')
+        line.className = 'mm-farm-npc'
+        const [band, hex] = conBand(camp.pair.low, camp.pair.high, you)
+        const square = document.createElement('span')
+        square.title = `About ${band} to level ${you}`
+        square.style.cssText = `display:inline-block;width:10px;height:10px;margin-right:6px;background:${hex};border:1px solid hsl(var(--border));vertical-align:middle`
+        const npcLink = document.createElement('a')
+        npcLink.href = `/npcs/${itemSlug(camp.name)}`
+        npcLink.textContent = camp.name
+        const level = document.createElement('span')
+        level.className = 'mm-farm-level'
+        level.textContent = camp.level
+        line.append(square, npcLink, level)
+        const list = document.createElement('ul')
+        for (const piece of camp.gear) {
+          const item = document.createElement('li')
+          const link = document.createElement('a')
+          link.href = `/items/${itemSlug(piece.name)}`
+          link.textContent = piece.name
+          const gain = document.createElement('span')
+          gain.className = 'mm-up'
+          gain.textContent = formatGain(piece.gain)
+          item.append(link, gain)
+          list.append(item)
+        }
+        box.append(line, list)
+      }
+    }
+    if (!any) {
+      const empty = document.createElement('p')
+      empty.className = 'mm-farm-note'
+      empty.textContent = 'No upgrades from camps at this farming level or under.'
+      box.append(empty)
+    }
+  }
 
   function watchLevelingPage() {
     if (page.location.pathname !== '/leveling') {
@@ -2008,6 +2264,7 @@
     if (controls) {
       ensureYouLevel(controls)
       paintCons()
+      paintFarmGear()
     }
     if (conWatch) {
       return
