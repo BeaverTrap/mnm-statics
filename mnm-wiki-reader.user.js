@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.14
+// @version      1.59.15
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -1747,6 +1747,41 @@
       row.append(button)
     }
     parent.append(row)
+    const members = wikiGuild().sheets.filter((person) => person && person.id && person.name)
+    if (!members.length) {
+      return
+    }
+    const data = readGear()
+    const local = Array.isArray(data.characters) ? data.characters : []
+    const active = arcaneRoster().character
+    const memberRow = document.createElement('div')
+    memberRow.className = 'mm-static'
+    const memberLabel = document.createElement('span')
+    memberLabel.className = 'mm-who'
+    memberLabel.textContent = 'Members'
+    memberRow.append(memberLabel)
+    for (const person of members) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      const named = classLabel[person.class] || person.class || ''
+      button.textContent = named ? `${person.name} · ${named} ${person.level}` : `${person.name} · ${person.level}`
+      const same = active && (
+        active.id === person.id
+        || (String(active.name || '').trim().toLowerCase() === String(person.name || '').trim().toLowerCase()
+          && String(active.class || '').trim().toUpperCase() === String(person.class || '').trim().toUpperCase())
+      )
+      if (same) {
+        button.classList.add('mm-on')
+      }
+      button.addEventListener('click', () => {
+        const match = local.find((row) => row && row.id === person.id)
+          || local.find((row) => row && String(row.name || '').trim().toLowerCase() === String(person.name || '').trim().toLowerCase()
+            && String(row.class || '').trim().toUpperCase() === String(person.class || '').trim().toUpperCase())
+        chooseCharacter(match ? match.id : person.id)
+      })
+      memberRow.append(button)
+    }
+    parent.append(memberRow)
   }
 
   function paintStaticChoices(parent) {
@@ -1985,7 +2020,7 @@
     const { characters, character } = arcaneRoster()
     const active = character ? character.id : ''
     const guildState = wikiGuild()
-    const signature = `${guildState.guildId}|${guildState.ready ? 1 : 0}|${active}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}|${guildState.guilds.map((guild) => guild.id).join(',')}`
+    const signature = `${guildState.guildId}|${guildState.ready ? 1 : 0}|${active}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}|${guildState.guilds.map((guild) => guild.id).join(',')}|${guildState.sheets.map((row) => `${row.id}:${row.name}:${row.level}`).join(',')}`
     if (box.dataset.sig === signature) {
       return
     }
@@ -3316,7 +3351,7 @@
   }
 
   function guildWantNames(itemId) {
-    const people = Array.isArray(page.__mmGuildSheets) ? page.__mmGuildSheets : []
+    const people = wikiGuild().sheets
     const names = []
     for (const person of people) {
       if ((person.marks || {})[String(itemId)] === 'want' && person.name && !names.includes(person.name)) {
@@ -4402,63 +4437,41 @@ function refreshGuildNeeds(force) {
     guildFetchBusy = false
     guildFetchAt = Date.now()
   }
-  const readJson = (res) => {
-    if (!res || res.status >= 300) {
-      return null
+  const get = (url) => fetch(url, { headers }).then((res) => {
+    if (!res.ok) {
+      throw new Error(String(res.status))
     }
-    try {
-      return JSON.parse(res.responseText || res.response || '')
-    } catch {
-      return null
+    return res.json()
+  })
+  get(staticRoom + '/rest/v1/statics?select=id,name&order=name.asc').then((rows) => {
+    if (!Array.isArray(rows)) {
+      fail()
+      return
     }
-  }
-  GM_xmlhttpRequest({
-    method: 'GET',
-    url: staticRoom + '/rest/v1/statics?select=id,name&order=name.asc',
-    headers,
-    timeout: 12000,
-    onload(list) {
-      const rows = readJson(list)
-      if (!Array.isArray(rows)) {
+    const guilds = rows.map((row) => {
+      const match = /^G\|([A-Z0-9]{6})\|(.+)$/.exec(row && row.name ? row.name : '')
+      if (!match || !row.id) {
+        return null
+      }
+      return { id: row.id, code: match[1], name: match[2] }
+    }).filter(Boolean).sort((left, right) => left.name.localeCompare(right.name))
+    const saved = GM_getValue('guild-selected', '')
+    const guildId = guilds.some((guild) => guild.id === saved) ? saved : (guilds[0] ? guilds[0].id : '')
+    if (guildId && guildId !== saved) {
+      GM_setValue('guild-selected', guildId)
+    }
+    if (!guildId) {
+      finish(guilds, '', [])
+      return
+    }
+    return get(`${staticRoom}/rest/v1/sheets?static_id=eq.${encodeURIComponent(guildId)}&select=character_id,name,class,level,wearing,marks&order=name.asc`).then((sheets) => {
+      if (!Array.isArray(sheets)) {
         fail()
         return
       }
-      const guilds = rows.map((row) => {
-        const match = /^G\|([A-Z0-9]{6})\|(.+)$/.exec(row && row.name ? row.name : '')
-        if (!match || !row.id) {
-          return null
-        }
-        return { id: row.id, code: match[1], name: match[2] }
-      }).filter(Boolean).sort((left, right) => left.name.localeCompare(right.name))
-      const saved = GM_getValue('guild-selected', '')
-      const guildId = guilds.some((guild) => guild.id === saved) ? saved : (guilds[0] ? guilds[0].id : '')
-      if (guildId && guildId !== saved) {
-        GM_setValue('guild-selected', guildId)
-      }
-      if (!guildId) {
-        finish(guilds, '', [])
-        return
-      }
-      GM_xmlhttpRequest({
-        method: 'GET',
-        url: `${staticRoom}/rest/v1/sheets?static_id=eq.${encodeURIComponent(guildId)}&select=character_id,name,class,level,wearing,marks&order=name.asc`,
-        headers,
-        timeout: 12000,
-        onload(res) {
-          const sheets = readJson(res)
-          if (!Array.isArray(sheets)) {
-            fail()
-            return
-          }
-          finish(guilds, guildId, sheets)
-        },
-        onerror: fail,
-        ontimeout: fail,
-      })
-    },
-    onerror: fail,
-    ontimeout: fail,
-  })
+      finish(guilds, guildId, sheets)
+    })
+  }).catch(fail)
 }
 
 function pushGuildWatch() {
