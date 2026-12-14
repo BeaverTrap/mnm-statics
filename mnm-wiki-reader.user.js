@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.20
+// @version      1.59.21
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.20'
+  const skinVersion = '1.59.21'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -2019,6 +2019,20 @@
   const zoneGearCache = new Map()
   let zoneGearBusy = false
 
+  function gainColor(gain, best) {
+    const ratio = best > 0 ? gain / best : 1
+    if (ratio >= 0.85) {
+      return ['#74c483', 'Big upgrade']
+    }
+    if (ratio >= 0.55) {
+      return ['#86b6ff', 'Solid upgrade']
+    }
+    if (ratio >= 0.3) {
+      return ['#cfa64e', 'Small upgrade']
+    }
+    return ['#e07a6e', 'Tiny upgrade']
+  }
+
   function farmingLevel() {
     const controls = findLeveling()
     return controls ? clampLevel(controls.level.value) : 1
@@ -2165,7 +2179,8 @@
     const weights = weightsFor(character, data.classWeights)
     const byId = data.byId || {}
     const byName = data.byName || {}
-    let any = false
+    const sections = []
+    let bestShown = 0
     for (const zone of zones) {
       const payload = zoneGearCache.get(zone.slug)
       const named = payload && Array.isArray(payload.named) ? payload.named : []
@@ -2211,15 +2226,24 @@
       if (!camps.length) {
         continue
       }
-      any = true
       camps.sort((left, right) => left.pair.high - right.pair.high || left.name.localeCompare(right.name))
+      for (const camp of camps) {
+        for (const piece of camp.gear) {
+          if (piece.gain > bestShown) {
+            bestShown = piece.gain
+          }
+        }
+      }
+      sections.push({ zone, camps })
+    }
+    for (const section of sections) {
       const zoneTitle = document.createElement('h3')
       const zoneLink = document.createElement('a')
-      zoneLink.href = `/zones/${zone.slug}`
-      zoneLink.textContent = zone.name
+      zoneLink.href = `/zones/${section.zone.slug}`
+      zoneLink.textContent = section.zone.name
       zoneTitle.append(zoneLink)
       box.append(zoneTitle)
-      for (const camp of camps) {
+      for (const camp of section.camps) {
         const line = document.createElement('div')
         line.className = 'mm-farm-npc'
         const [band, hex] = conBand(camp.pair.low, camp.pair.high, you)
@@ -2240,7 +2264,10 @@
           link.href = `/items/${itemSlug(piece.name)}`
           link.textContent = piece.name
           const gain = document.createElement('span')
+          const [color, label] = gainColor(piece.gain, bestShown)
           gain.className = 'mm-up'
+          gain.style.color = color
+          gain.title = label
           gain.textContent = formatGain(piece.gain)
           item.append(link, gain)
           list.append(item)
@@ -2248,7 +2275,7 @@
         box.append(line, list)
       }
     }
-    if (!any) {
+    if (!sections.length) {
       const empty = document.createElement('p')
       empty.className = 'mm-farm-note'
       empty.textContent = 'Nothing at this farming level or under is an upgrade.'
