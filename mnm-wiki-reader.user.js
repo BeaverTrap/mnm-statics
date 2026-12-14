@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.28
+// @version      1.59.29
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.28'
+  const skinVersion = '1.59.29'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -421,19 +421,19 @@
       line-height: 1.4 !important;
     }
     html.mm-reader .mm-hide { display: none !important; }
-    html.mm-reader .hgn-row {
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) {
       justify-content: center !important;
       align-items: stretch !important;
       gap: 2px;
       width: 100% !important;
     }
-    html.mm-reader .hgn-row > :not(.mm-hide) {
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) > :not(.mm-hide) {
       flex: 0 0 auto !important;
       display: flex !important;
       justify-content: center !important;
     }
-    html.mm-reader .hgn-row button,
-    html.mm-reader .hgn-row > a,
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) button,
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) > a,
     html.mm-reader #mm-ledger-link {
       flex: 0 0 auto !important;
       align-items: center;
@@ -454,24 +454,24 @@
       text-decoration: none !important;
       text-shadow: none !important;
     }
-    html.mm-reader .hgn-row button:hover,
-    html.mm-reader .hgn-row > a:hover,
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) button:hover,
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) > a:hover,
     html.mm-reader #mm-ledger-link:hover {
       color: #e7e0d2 !important;
       background: rgba(134, 182, 255, 0.08) !important;
     }
-    html.mm-reader .hgn-row button:has(.absolute),
-    html.mm-reader .hgn-row button.mm-on {
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) button:has(.absolute),
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) button.mm-on {
       color: #86b6ff !important;
     }
-    html.mm-reader .hgn-row button.mm-on {
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) button.mm-on {
       box-shadow: inset 0 -2px 0 #86b6ff !important;
     }
-    html.mm-reader .hgn-row img,
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) img,
     html.mm-reader .hgn-menu img {
       display: none !important;
     }
-    html.mm-reader .hgn-row button .absolute {
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) button .absolute {
       left: 16px !important;
       right: 16px !important;
       height: 2px !important;
@@ -479,7 +479,7 @@
       background: #86b6ff !important;
       background-image: none !important;
     }
-    html.mm-reader .hgn-row button span {
+    html.mm-reader :is(.hgn-row, .mm-wiki-nav) button span {
       filter: none !important;
     }
     html.mm-reader .hgn-menu {
@@ -1361,15 +1361,26 @@
     }
   }
 
+  function wikiMenuRow() {
+    const named = document.querySelector('.hgn-row')
+    if (named) {
+      return named
+    }
+    const adventuring = [...document.querySelectorAll('header button, header a')].find((el) => {
+      return (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() === 'Adventuring'
+    })
+    return adventuring ? adventuring.parentElement : null
+  }
+
   function stripChrome() {
     oneHeaderSearch()
-    const row = document.querySelector('.hgn-row')
+    const row = wikiMenuRow()
     if (row) {
       for (const el of row.querySelectorAll('a, button')) {
         const blob = `${el.textContent || ''} ${el.getAttribute('aria-label') || ''} ${el.getAttribute('href') || ''}`
         const label = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim()
         if (/gromple|quill companion|player tools|player-tools/i.test(blob) || /^community\b/i.test(label)) {
-          const item = el.closest('.hgn-row > *') || el
+          const item = el.closest('.hgn-row > *, .mm-wiki-nav > *') || el
           item.classList.add('mm-hide')
         }
       }
@@ -1378,7 +1389,7 @@
       }
     }
     for (const el of document.querySelectorAll('a, button')) {
-      if (el.closest('.hgn-row, nav')) {
+      if (el.closest('.hgn-row, .mm-wiki-nav, nav')) {
         continue
       }
       const blob = `${el.textContent || ''} ${el.getAttribute('href') || ''}`
@@ -1601,9 +1612,13 @@
   ]
 
   function ensureArcaneNav() {
-    const block = document.querySelector('header .block')
+    const row = wikiMenuRow()
+    const block = document.querySelector('header .block') || row
     if (!block) {
       return
+    }
+    if (row) {
+      row.classList.add('mm-wiki-nav')
     }
     let bar = document.getElementById('mm-arcane-nav')
     if (!bar) {
@@ -1652,7 +1667,7 @@
   }
 
   function ensureLootButton() {
-    const row = document.querySelector('.hgn-row')
+    const row = wikiMenuRow()
     if (!row) {
       return
     }
@@ -2583,7 +2598,7 @@
 
   function ensureLoot() {
     measureHeader()
-    const button = document.querySelector('.hgn-row > button[data-mm-loot]')
+    const button = document.querySelector('.hgn-row > button[data-mm-loot], .mm-wiki-nav > button[data-mm-loot]')
     if (button) {
       button.classList.toggle('mm-on', lootOpen)
       button.setAttribute('aria-pressed', lootOpen ? 'true' : 'false')
