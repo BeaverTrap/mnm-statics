@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.21
+// @version      1.59.22
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.21'
+  const skinVersion = '1.59.22'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -3777,7 +3777,11 @@
     const data = readGear()
     const grades = gradeMap()
     for (const link of document.querySelectorAll('main a[href^="/items/"]')) {
-      if (link.closest('.iw, #mm-gear, #mm-chat')) {
+      if (link.closest('.iw, #mm-gear, #mm-chat, #mm-farm-gear')) {
+        const extra = link.nextElementSibling
+        if (extra && extra.classList && extra.classList.contains('mm-grade')) {
+          extra.remove()
+        }
         continue
       }
       const id = data.byName[gearName(link.textContent)]
