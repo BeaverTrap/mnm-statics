@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.19
+// @version      1.59.20
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.19'
+  const skinVersion = '1.59.20'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -2104,7 +2104,7 @@
     if (!box) {
       box = document.createElement('section')
       box.id = 'mm-farm-gear'
-      box.setAttribute('aria-label', 'Gear')
+      box.setAttribute('aria-label', 'Where should I farm?')
     }
     if (box.nextElementSibling !== heading) {
       heading.parentElement.insertBefore(box, heading)
@@ -2141,7 +2141,7 @@
       }
       if (!box.childElementCount) {
         const title = document.createElement('h2')
-        title.textContent = 'Gear'
+        title.textContent = 'Where should I farm?'
         box.append(title)
       }
       return
@@ -2149,16 +2149,16 @@
     box.dataset.sig = signature
     box.replaceChildren()
     const title = document.createElement('h2')
-    title.textContent = 'Gear'
+    title.textContent = 'Where should I farm?'
     const note = document.createElement('p')
     note.className = 'mm-farm-note'
     const who = character ? `${character.name} · ${className(character.class)} ${character.level}` : 'this class'
-    note.textContent = `Upgrades for ${who}. Camps at level ${farm} and under, however far down. Colors against level ${you}.`
+    note.textContent = `Camps at level ${farm} and under that drop upgrades for ${who}. However far down. Colors against level ${you}.`
     box.append(title, note)
     if (!character) {
       const empty = document.createElement('p')
       empty.className = 'mm-farm-note'
-      empty.textContent = 'Pick a character and the upgrades from these camps show up here.'
+      empty.textContent = 'Pick a character and this lists where to farm their upgrades.'
       box.append(empty)
       return
     }
@@ -2251,7 +2251,7 @@
     if (!any) {
       const empty = document.createElement('p')
       empty.className = 'mm-farm-note'
-      empty.textContent = 'No upgrades from camps at this farming level or under.'
+      empty.textContent = 'Nothing at this farming level or under is an upgrade.'
       box.append(empty)
     }
   }
