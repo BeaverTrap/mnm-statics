@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.17
+// @version      1.59.18
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.17'
+  const skinVersion = '1.59.18'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -40,6 +40,7 @@
       page.setInterval(() => {
         refreshGuildNeeds()
         paintGuildOnBar()
+        watchLevelingPage()
       }, 2000)
     }
     if (document.readyState === 'loading') {
@@ -1875,6 +1876,157 @@
     return Math.min(60, Math.max(1, level))
   }
 
+  function storedYouLevel() {
+    const saved = Math.round(Number(GM_getValue('mm-you-level', 0)))
+    if (saved >= 1 && saved <= 60) {
+      return saved
+    }
+    return 0
+  }
+
+  function rememberYouLevel(level) {
+    const next = clampLevel(level)
+    GM_setValue('mm-you-level', next)
+    const input = document.getElementById('mm-you-level')
+    if (input && document.activeElement !== input) {
+      input.value = String(next)
+    }
+  }
+
+  function conBand(low, high, you) {
+    const gap = Math.round((low + high) / 2) - you
+    if (gap >= 3) {
+      return ['red', '#d93b3b']
+    }
+    if (gap >= 1) {
+      return ['yellow', '#e8c547']
+    }
+    if (gap === 0) {
+      return ['white', '#f2f2f2']
+    }
+    if (gap >= -3) {
+      return ['blue', '#3b6fd9']
+    }
+    if (gap >= -6) {
+      return ['light blue', '#6fc6ef']
+    }
+    if (gap >= -10) {
+      return ['green', '#4caf50']
+    }
+    return ['light green', '#9be36b']
+  }
+
+  function ensureYouLevel(controls) {
+    const wikiLabel = controls.level.closest('label')
+    if (!wikiLabel || !controls.bar) {
+      return
+    }
+    for (const node of wikiLabel.childNodes) {
+      if (node.nodeType === 3 && node.textContent.includes("I'm level")) {
+        node.textContent = 'Farming '
+      }
+    }
+    controls.level.title = 'Level you are farming. The list follows this.'
+    let label = document.getElementById('mm-you-level-label')
+    if (!label) {
+      label = document.createElement('label')
+      label.id = 'mm-you-level-label'
+      label.className = wikiLabel.className
+      label.style.cssText = wikiLabel.style.cssText
+      const input = document.createElement('input')
+      input.id = 'mm-you-level'
+      input.type = 'number'
+      input.min = '1'
+      input.max = '60'
+      input.className = controls.level.className
+      input.style.cssText = controls.level.style.cssText
+      input.setAttribute('aria-label', "I'm level")
+      input.title = 'Your level. The colors follow this.'
+      const saved = storedYouLevel() || clampLevel(controls.level.value)
+      input.value = String(saved)
+      if (!storedYouLevel()) {
+        GM_setValue('mm-you-level', saved)
+      }
+      label.append(document.createTextNode("I'm level "), input)
+      input.addEventListener('input', () => {
+        rememberYouLevel(input.value)
+        paintCons()
+      })
+      controls.bar.insertBefore(label, wikiLabel)
+    }
+    const input = document.getElementById('mm-you-level')
+    const saved = storedYouLevel()
+    if (input && saved && document.activeElement !== input && input.value !== String(saved)) {
+      input.value = String(saved)
+    }
+  }
+
+  function paintCons() {
+    if (page.location.pathname !== '/leveling') {
+      return
+    }
+    const you = storedYouLevel()
+    if (!you) {
+      return
+    }
+    const controls = findLeveling()
+    const farm = controls ? clampLevel(controls.level.value) : you
+    for (const square of document.querySelectorAll('span[title^="About "]')) {
+      const row = square.parentElement
+      const levelText = row && row.querySelector('span.ml-auto')
+      const nums = levelText ? String(levelText.textContent).match(/\d+/g) : null
+      if (!nums) {
+        continue
+      }
+      const [name, hex] = conBand(Number(nums[0]), Number(nums[nums.length - 1]), you)
+      square.title = `About ${name} to level ${you}`
+      square.style.background = hex
+    }
+    let note = document.getElementById('mm-con-note')
+    if (controls && farm !== you) {
+      if (!note) {
+        note = document.createElement('p')
+        note.id = 'mm-con-note'
+        note.className = 'text-sm'
+        note.style.margin = '8px 0 0'
+        note.style.color = 'hsl(var(--muted-foreground))'
+        controls.bar.insertAdjacentElement('afterend', note)
+      }
+      note.textContent = `Colors against level ${you}`
+    } else if (note) {
+      note.remove()
+    }
+  }
+
+  let conWatch = false
+
+  function watchLevelingPage() {
+    if (page.location.pathname !== '/leveling') {
+      return
+    }
+    const controls = findLeveling()
+    if (controls) {
+      ensureYouLevel(controls)
+      paintCons()
+    }
+    if (conWatch) {
+      return
+    }
+    conWatch = true
+    let pending = 0
+    const observer = new MutationObserver(() => {
+      if (page.location.pathname !== '/leveling') {
+        return
+      }
+      window.clearTimeout(pending)
+      pending = window.setTimeout(watchLevelingPage, 40)
+    })
+    const root = document.body
+    if (root) {
+      observer.observe(root, { childList: true, subtree: true })
+    }
+  }
+
   function reactChange(el, value) {
     const key = Object.keys(el).find((name) => name.startsWith('__reactProps'))
     const onChange = key && el[key] && el[key].onChange
@@ -2023,6 +2175,8 @@
         class: pick.class || '',
         mode: pick.mode === 'group' ? 'group' : 'solo',
       })
+      rememberYouLevel(pick.level)
+      paintCons()
     } finally {
       window.setTimeout(() => {
         levelingLock = false
@@ -2950,6 +3104,7 @@
     }
     paintCharBar()
     watchLeveling(controls)
+    watchLevelingPage()
     paintHunts()
     const { character } = arcaneRoster()
     if (!character || levelingLock) {
