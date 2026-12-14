@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.24
+// @version      1.59.25
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.24'
+  const skinVersion = '1.59.25'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -3081,7 +3081,7 @@
       return gearCache
     }
     const custom = GM_getValue('arcane-custom', {}) || {}
-    const byId = { ...(GM_getValue('arcane-byId', {}) || {}), ...custom }
+    const byId = { ...storedById(), ...custom }
     const byName = { ...(GM_getValue('arcane-byName', {}) || {}) }
     for (const row of Object.values(custom)) {
       const key = arcaneNpcKey(row && row.n)
@@ -3338,7 +3338,8 @@
         chat.push({ kind: 'stats', rows: statDelta(item.t, other.t) })
       }
       if (!known.length) {
-        chat.push({ kind: 'text', text: 'That slot is filled. The gear list is catching up.' })
+        chat.push({ kind: 'text', text: 'That slot is filled.' })
+        syncArcaneCatalog()
       }
     }
     paintChat(chat)
@@ -5314,8 +5315,20 @@ async function pullArcaneJson(url, stampKey, force) {
   return { json, etag }
 }
 
+function storedById() {
+  const parts = Number(GM_getValue('arcane-byId-parts', 0)) || 0
+  if (parts > 0) {
+    const merged = {}
+    for (let index = 0; index < parts; index += 1) {
+      Object.assign(merged, GM_getValue('arcane-byId-' + index, {}) || {})
+    }
+    return merged
+  }
+  return GM_getValue('arcane-byId', {}) || {}
+}
+
 function catalogHasGaps() {
-  const byId = GM_getValue('arcane-byId', {}) || {}
+  const byId = storedById()
   const custom = GM_getValue('arcane-custom', {}) || {}
   const characters = GM_getValue('arcane-characters', [])
   if (!Array.isArray(characters)) {
@@ -5408,34 +5421,69 @@ function saveItemCatalog(json, etag) {
     }
   }
   if (Object.keys(byId).length < 1000) {
+    GM_setValue('arcane-catalog-error', 'short-list')
     return false
   }
-  GM_setValue('arcane-byId', byId)
-  GM_setValue('arcane-byName', byName)
-  GM_setValue('arcane-byNpc', byNpc)
+  let stored = false
+  try {
+    GM_setValue('arcane-byId', byId)
+    GM_setValue('arcane-byId-parts', 0)
+    stored = !catalogHasGaps()
+  } catch {
+    stored = false
+  }
+  if (!stored) {
+    const ids = Object.keys(byId)
+    const size = 200
+    const parts = Math.ceil(ids.length / size)
+    for (let index = 0; index < parts; index += 1) {
+      const slice = {}
+      for (const id of ids.slice(index * size, (index + 1) * size)) {
+        slice[id] = byId[id]
+      }
+      GM_setValue('arcane-byId-' + index, slice)
+    }
+    GM_setValue('arcane-byId-parts', parts)
+    GM_setValue('arcane-byId', {})
+  }
+  try {
+    GM_setValue('arcane-byName', byName)
+  } catch {
+    /* The item names already saved still resolve. */
+  }
+  try {
+    GM_setValue('arcane-byNpc', byNpc)
+  } catch {
+    /* Camp links already saved still resolve. */
+  }
   if (stamp) {
     GM_setValue('arcane-items-at', stamp)
   }
   if (etag) {
     GM_setValue('arcane-items-etag', etag)
   }
+  GM_setValue('arcane-catalog-error', stored ? '' : 'split')
   return true
 }
 
 async function loadItemCatalog() {
-  const url = 'https://arcaneledger.tools/data/items.json'
+  const url = 'https://arcaneledger.tools/data/items.json?fresh=' + Date.now()
   if (page.location.hostname === 'arcaneledger.tools') {
     try {
-      const response = await fetch(url, { cache: 'no-cache' })
+      const response = await fetch(url, { cache: 'no-store' })
       if (response.ok) {
         return { json: await response.json(), etag: response.headers.get('etag') || '' }
       }
-    } catch {
-      /* The extension request below still runs. */
+      GM_setValue('arcane-catalog-error', 'ledger-' + response.status)
+    } catch (error) {
+      GM_setValue('arcane-catalog-error', 'ledger-' + (error && error.message ? error.message : 'fetch'))
     }
   }
-  const force = catalogHasGaps() || !GM_getValue('arcane-items-at', '')
-  return pullArcaneJson(url, 'arcane-items-etag', force)
+  const loaded = await pullArcaneJson(url, 'arcane-items-etag', true)
+  if (!loaded) {
+    GM_setValue('arcane-catalog-error', 'download-failed')
+  }
+  return loaded
 }
 
 function openLedgerBridge() {
