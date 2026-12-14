@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.29
+// @version      1.59.30
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.29'
+  const skinVersion = '1.59.30'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -2033,7 +2033,6 @@
 
   let conWatch = false
   const zoneGearCache = new Map()
-  let zoneGearBusy = false
 
   function gainColor(gain, best) {
     const ratio = best > 0 ? gain / best : 1
@@ -2118,6 +2117,49 @@
     return zones
   }
 
+  function cardOf(link) {
+    let node = link.parentElement
+    let card = node
+    while (node && node.parentElement && node.parentElement.tagName !== 'MAIN') {
+      const zones = node.parentElement.querySelectorAll('a[href^="/zones/"]')
+      if (zones.length !== 1) {
+        break
+      }
+      card = node.parentElement
+      node = node.parentElement
+    }
+    return card
+  }
+
+  function readZoneCards() {
+    const bySlug = new Map()
+    for (const link of document.querySelectorAll('main a[href^="/zones/"]')) {
+      const slug = (link.getAttribute('href') || '').replace(/^\/zones\//, '').split(/[?#]/)[0]
+      if (!slug || slug.includes('/') || bySlug.has(slug)) {
+        continue
+      }
+      const card = cardOf(link)
+      const named = []
+      if (card) {
+        for (const npcLink of card.querySelectorAll('a[href^="/npcs/"]')) {
+          const row = npcLink.closest('li') || npcLink.parentElement
+          const drops = row
+            ? [...row.querySelectorAll('a[href^="/items/"]')].map((item) => item.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean)
+            : []
+          named.push({
+            npc: {
+              name: npcLink.textContent.replace(/\s+/g, ' ').trim(),
+              level: row ? row.textContent : '',
+            },
+            drops,
+          })
+        }
+      }
+      bySlug.set(slug, { named })
+    }
+    return bySlug
+  }
+
   function paintFarmGear() {
     if (page.location.pathname !== '/leveling') {
       const stale = document.getElementById('mm-farm-gear')
@@ -2151,30 +2193,10 @@
     }
     const missing = zones.filter((zone) => !zoneGearCache.has(zone.slug))
     if (missing.length) {
-      if (!zoneGearBusy) {
-        zoneGearBusy = true
-        Promise.all(missing.map((zone) => fetch(`/api/zones/${encodeURIComponent(zone.slug)}`)
-          .then((res) => (res.ok ? res.json() : null))
-          .then((json) => [zone.slug, json])
-          .catch(() => [zone.slug, null])))
-          .then((rows) => {
-            for (const [slug, json] of rows) {
-              zoneGearCache.set(slug, json)
-            }
-            zoneGearBusy = false
-            const live = document.getElementById('mm-farm-gear')
-            if (live) {
-              live.dataset.sig = ''
-            }
-            paintFarmGear()
-          })
+      const found = readZoneCards()
+      for (const zone of missing) {
+        zoneGearCache.set(zone.slug, found.get(zone.slug) || { named: [] })
       }
-      if (!box.childElementCount) {
-        const title = document.createElement('h2')
-        title.textContent = 'Where should I farm?'
-        box.append(title)
-      }
-      return
     }
     box.dataset.sig = signature
     box.replaceChildren()
