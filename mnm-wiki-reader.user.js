@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.15
+// @version      1.59.16
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -4437,17 +4437,69 @@ function refreshGuildNeeds(force) {
     guildFetchBusy = false
     guildFetchAt = Date.now()
   }
-  const get = (url) => fetch(url, { headers }).then((res) => {
-    if (!res.ok) {
-      throw new Error(String(res.status))
+  const pageJson = (url) => new Promise((resolve, reject) => {
+    const id = 'mmg' + Math.random().toString(36).slice(2)
+    const target = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
+    let settled = false
+    const settle = (ok, value) => {
+      if (settled) {
+        return
+      }
+      settled = true
+      target.removeEventListener('message', onMessage)
+      if (ok) {
+        resolve(value)
+      } else {
+        reject(value)
+      }
     }
-    return res.json()
+    const onMessage = (event) => {
+      const data = event && event.data
+      if (!data || data.mmFetch !== id) {
+        return
+      }
+      if (data.ok && Array.isArray(data.body)) {
+        settle(true, data.body)
+      } else {
+        settle(false, new Error(data.error || 'guild request failed'))
+      }
+    }
+    target.addEventListener('message', onMessage)
+    const script = document.createElement('script')
+    script.textContent = `fetch(${JSON.stringify(url)},{headers:{apikey:${JSON.stringify(staticRoomKey)},Authorization:${JSON.stringify('Bearer ' + staticRoomKey)},Accept:'application/json'}}).then(function(res){return res.text().then(function(text){var body=null;try{body=JSON.parse(text)}catch(e){body=null}window.postMessage({mmFetch:${JSON.stringify(id)},ok:res.ok&&Array.isArray(body),body:body,error:res.ok?'':'HTTP '+res.status},'*')})}).catch(function(err){window.postMessage({mmFetch:${JSON.stringify(id)},ok:false,error:String(err)},'*')})`
+    ;(document.documentElement || document.head).appendChild(script)
+    script.remove()
+    setTimeout(() => settle(false, new Error('timeout')), 12000)
   })
-  get(staticRoom + '/rest/v1/statics?select=id,name&order=name.asc').then((rows) => {
-    if (!Array.isArray(rows)) {
-      fail()
-      return
-    }
+  const gmJson = (url) => new Promise((resolve, reject) => {
+    GM_xmlhttpRequest({
+      method: 'GET',
+      url,
+      headers,
+      timeout: 12000,
+      onload(res) {
+        let body = null
+        try {
+          body = JSON.parse((res && (res.responseText || (typeof res.response === 'string' ? res.response : ''))) || '')
+        } catch {
+          body = null
+        }
+        if (!Array.isArray(body)) {
+          reject(new Error('gm ' + (res && res.status)))
+          return
+        }
+        resolve(body)
+      },
+      onerror() {
+        reject(new Error('gm error'))
+      },
+      ontimeout() {
+        reject(new Error('gm timeout'))
+      },
+    })
+  })
+  const load = (url) => pageJson(url).catch(() => gmJson(url))
+  load(staticRoom + '/rest/v1/statics?select=id,name&order=name.asc').then((rows) => {
     const guilds = rows.map((row) => {
       const match = /^G\|([A-Z0-9]{6})\|(.+)$/.exec(row && row.name ? row.name : '')
       if (!match || !row.id) {
@@ -4460,18 +4512,17 @@ function refreshGuildNeeds(force) {
     if (guildId && guildId !== saved) {
       GM_setValue('guild-selected', guildId)
     }
+    finish(guilds, guildId, [])
     if (!guildId) {
-      finish(guilds, '', [])
       return
     }
-    return get(`${staticRoom}/rest/v1/sheets?static_id=eq.${encodeURIComponent(guildId)}&select=character_id,name,class,level,wearing,marks&order=name.asc`).then((sheets) => {
-      if (!Array.isArray(sheets)) {
-        fail()
-        return
-      }
+    return load(`${staticRoom}/rest/v1/sheets?static_id=eq.${encodeURIComponent(guildId)}&select=character_id,name,class,level,wearing,marks&order=name.asc`).then((sheets) => {
       finish(guilds, guildId, sheets)
     })
-  }).catch(fail)
+  }).catch((error) => {
+    GM_setValue('guild-wiki-error', String(error && error.message ? error.message : error))
+    fail()
+  })
 }
 
 function pushGuildWatch() {
