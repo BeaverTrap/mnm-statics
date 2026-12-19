@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.35
+// @version      1.59.36
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.35'
+  const skinVersion = '1.59.36'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -318,6 +318,7 @@
     }
     #mm-level-chars button.mm-on, #mm-power-level .mm-power-picks button.mm-on { border-color: hsl(var(--primary)); color: hsl(var(--primary)); }
     #mm-power-level .mm-power-who { width: 100%; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-power-level .mm-power-tier { margin: 16px 0 4px; font-size: 1.05rem; }
     #mm-power-level h3 { margin: 14px 0 6px; font-size: 1rem; }
     #mm-power-level h3 a { color: hsl(var(--primary)); }
     #mm-power-level .mm-farm-npc { margin: 6px 0 2px; font-size: 14px; }
@@ -2823,7 +2824,7 @@
     const lowWho = `${lowChar.name} · ${className(lowClass)} ${low}`
     const helpWho = `${helpChar.name} · ${className(helpClass)} ${help}`
     if (note) {
-      note.textContent = `Places where ${lowWho} can tank the camp. Listed loot is what they drop for tradeskills. ${helpWho} can sit and heal.`
+      note.textContent = `Blue camps are easy for ${lowWho} to tank and keep the kills coming. Yellow and red pay more XP. Listed loot is what they drop for tradeskills. ${helpWho} can sit and heal.`
     }
     const byId = gear.byId || {}
     const weights = weightsFor(lowChar, gear.classWeights)
@@ -2853,7 +2854,8 @@
       }
     }
     const loot = powerLootList()
-    const zones = new Map()
+    const easyZones = new Map()
+    const pushZones = new Map()
     for (const camp of powerCampList()) {
       const pair = levelPair(camp.level)
       if (!pair || pair.high > low + 4) {
@@ -2861,7 +2863,9 @@
       }
       const [lowBand, lowHex] = conBand(pair.low, pair.high, low)
       const [helpBand, helpHex] = conBand(pair.low, pair.high, help)
-      if (lowBand !== 'yellow' && lowBand !== 'red') {
+      const easy = lowBand === 'blue' || lowBand === 'white'
+      const push = lowBand === 'yellow' || lowBand === 'red'
+      if (!easy && !push) {
         continue
       }
       if (helpBand === 'red' || helpBand === 'yellow') {
@@ -2874,6 +2878,7 @@
       if (!mats.length && !gearHere.length) {
         continue
       }
+      const zones = easy ? easyZones : pushZones
       if (!zones.has(camp.slug)) {
         zones.set(camp.slug, { slug: camp.slug, name: camp.zone, camps: [], upgrades: 0, mats: 0, names: new Map() })
       }
@@ -2895,80 +2900,107 @@
         section.names.set(mat.name, (section.names.get(mat.name) || 0) + 1)
       }
     }
-    const sections = [...zones.values()]
-      .filter((section) => section.mats > 0 || section.upgrades > 0)
-      .sort((left, right) => right.mats - left.mats || right.upgrades - left.upgrades || right.camps.length - left.camps.length || left.name.localeCompare(right.name))
-      .slice(0, 8)
-    for (const section of sections) {
-      section.camps.sort((left, right) => right.mats.length - left.mats.length || right.gear.length - left.gear.length || left.mid - right.mid || left.name.localeCompare(right.name))
-      const zoneTitle = document.createElement('h3')
-      const zoneLink = document.createElement('a')
-      zoneLink.href = `/zones/${section.slug}`
-      zoneLink.textContent = section.name
-      zoneTitle.append(zoneLink)
-      results.append(zoneTitle)
-      const dropped = [...section.names.entries()]
-        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
-        .slice(0, 6)
-        .map((row) => row[0])
-      const why = document.createElement('p')
-      why.className = 'mm-power-why'
-      const lootBit = dropped.length ? `Drops ${dropped.join(', ')}. ` : ''
-      const upgradeBit = section.upgrades ? `${section.upgrades} upgrade${section.upgrades === 1 ? '' : 's'} for ${lowChar.name}. ` : ''
-      why.textContent = `${lootBit}${upgradeBit}Camps here are close enough for level ${low} to tank.`
-      results.append(why)
-      for (const camp of section.camps.slice(0, 6)) {
-        const line = document.createElement('div')
-        line.className = 'mm-farm-npc'
-        const npcLink = document.createElement('a')
-        npcLink.href = `/npcs/${itemSlug(camp.name)}`
-        npcLink.textContent = camp.name
-        const level = document.createElement('span')
-        level.className = 'mm-farm-level'
-        level.textContent = camp.level
-        const con = document.createElement('span')
-        con.className = 'mm-power-con'
-        con.textContent = `${camp.lowBand} for ${lowChar.name} · ${camp.helpBand} for ${helpChar.name}`
-        line.append(
-          powerConSquare(camp.lowBand, camp.lowHex, `About ${camp.lowBand} to ${lowChar.name}`),
-          powerConSquare(camp.helpBand, camp.helpHex, `About ${camp.helpBand} to ${helpChar.name}`),
-          npcLink,
-          level,
-          con,
-        )
-        results.append(line)
-        if (camp.mats.length) {
-          const lootLine = document.createElement('p')
-          lootLine.className = 'mm-power-loot'
-          camp.mats.forEach((mat, index) => {
-            if (index) {
-              lootLine.append(document.createTextNode(' · '))
-            }
-            const link = document.createElement('a')
-            link.href = `/items/${itemSlug(mat.name)}`
-            link.textContent = mat.rate ? `${mat.name} ${mat.rate}%` : mat.name
-            lootLine.append(link)
-          })
-          results.append(lootLine)
-        }
-        if (camp.gear.length) {
-          const list = document.createElement('ul')
-          for (const piece of camp.gear) {
-            const item = document.createElement('li')
-            const link = document.createElement('a')
-            link.href = `/items/${itemSlug(piece.name)}`
-            link.textContent = piece.name
-            const gain = document.createElement('span')
-            gain.className = 'mm-up'
-            gain.textContent = `+${piece.gain}`
-            item.append(link, gain)
-            list.append(item)
+    function rankedZones(zones) {
+      return [...zones.values()]
+        .filter((section) => section.mats > 0 || section.upgrades > 0)
+        .sort((left, right) => right.mats - left.mats || right.upgrades - left.upgrades || right.camps.length - left.camps.length || left.name.localeCompare(right.name))
+        .slice(0, 8)
+    }
+    function paintPowerTier(title, blurb, zones) {
+      const sections = rankedZones(zones)
+      if (!sections.length) {
+        return 0
+      }
+      const tier = document.createElement('h3')
+      tier.className = 'mm-power-tier'
+      tier.textContent = title
+      results.append(tier)
+      const intro = document.createElement('p')
+      intro.className = 'mm-power-why'
+      intro.textContent = blurb
+      results.append(intro)
+      for (const section of sections) {
+        section.camps.sort((left, right) => right.mats.length - left.mats.length || right.gear.length - left.gear.length || left.mid - right.mid || left.name.localeCompare(right.name))
+        const zoneTitle = document.createElement('h3')
+        const zoneLink = document.createElement('a')
+        zoneLink.href = `/zones/${section.slug}`
+        zoneLink.textContent = section.name
+        zoneTitle.append(zoneLink)
+        results.append(zoneTitle)
+        const dropped = [...section.names.entries()]
+          .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+          .slice(0, 6)
+          .map((row) => row[0])
+        const why = document.createElement('p')
+        why.className = 'mm-power-why'
+        const lootBit = dropped.length ? `Drops ${dropped.join(', ')}. ` : ''
+        const upgradeBit = section.upgrades ? `${section.upgrades} upgrade${section.upgrades === 1 ? '' : 's'} for ${lowChar.name}. ` : ''
+        why.textContent = `${lootBit}${upgradeBit}Camps here are close enough for level ${low} to tank.`
+        results.append(why)
+        for (const camp of section.camps.slice(0, 6)) {
+          const line = document.createElement('div')
+          line.className = 'mm-farm-npc'
+          const npcLink = document.createElement('a')
+          npcLink.href = `/npcs/${itemSlug(camp.name)}`
+          npcLink.textContent = camp.name
+          const level = document.createElement('span')
+          level.className = 'mm-farm-level'
+          level.textContent = camp.level
+          const con = document.createElement('span')
+          con.className = 'mm-power-con'
+          con.textContent = `${camp.lowBand} for ${lowChar.name} · ${camp.helpBand} for ${helpChar.name}`
+          line.append(
+            powerConSquare(camp.lowBand, camp.lowHex, `About ${camp.lowBand} to ${lowChar.name}`),
+            powerConSquare(camp.helpBand, camp.helpHex, `About ${camp.helpBand} to ${helpChar.name}`),
+            npcLink,
+            level,
+            con,
+          )
+          results.append(line)
+          if (camp.mats.length) {
+            const lootLine = document.createElement('p')
+            lootLine.className = 'mm-power-loot'
+            camp.mats.forEach((mat, index) => {
+              if (index) {
+                lootLine.append(document.createTextNode(' · '))
+              }
+              const link = document.createElement('a')
+              link.href = `/items/${itemSlug(mat.name)}`
+              link.textContent = mat.rate ? `${mat.name} ${mat.rate}%` : mat.name
+              lootLine.append(link)
+            })
+            results.append(lootLine)
           }
-          results.append(list)
+          if (camp.gear.length) {
+            const list = document.createElement('ul')
+            for (const piece of camp.gear) {
+              const item = document.createElement('li')
+              const link = document.createElement('a')
+              link.href = `/items/${itemSlug(piece.name)}`
+              link.textContent = piece.name
+              const gain = document.createElement('span')
+              gain.className = 'mm-up'
+              gain.textContent = `+${piece.gain}`
+              item.append(link, gain)
+              list.append(item)
+            }
+            results.append(list)
+          }
         }
       }
+      return sections.length
     }
-    if (!sections.length) {
+    const easyCount = paintPowerTier(
+      'Blue camps',
+      `${lowChar.name} can tank these easily and keep the kills coming.`,
+      easyZones,
+    )
+    const pushCount = paintPowerTier(
+      'Yellow and red camps',
+      `These pay more XP, and ${lowChar.name} can still tank them.`,
+      pushZones,
+    )
+    if (!easyCount && !pushCount) {
       const empty = document.createElement('p')
       empty.className = 'mm-farm-note'
       empty.textContent = `No tankable camps with tradeskill drops for ${lowChar.name} yet.`
