@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.33
+// @version      1.59.34
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.33'
+  const skinVersion = '1.59.34'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -324,6 +324,11 @@
     #mm-power-level .mm-farm-npc a { color: hsl(var(--foreground)); }
     #mm-power-level .mm-farm-level { margin-left: 6px; color: hsl(var(--muted-foreground)); font-size: 12px; }
     #mm-power-level .mm-power-con { margin-left: 8px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+    #mm-power-level .mm-power-why { margin: 0 0 6px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-power-level ul { margin: 0 0 4px 18px; padding: 0; }
+    #mm-power-level li { margin: 2px 0; }
+    #mm-power-level li a { color: hsl(var(--primary)); }
+    #mm-power-level .mm-up { margin-left: 6px; color: #86b6ff; font-size: 12px; }
     #mm-place-gear {
       margin: 18px 0 8px;
       padding: 12px 14px;
@@ -2765,7 +2770,8 @@
     const help = helpChar ? clampLevel(helpChar.level) : 0
     const lowClass = lowChar ? lowChar.class : ''
     const helpClass = helpChar ? helpChar.class : ''
-    const signature = `${lowChar ? lowChar.id : ''}|${helpChar ? helpChar.id : ''}|${low}|${lowClass}|${help}|${helpClass}`
+    const gear = readGear()
+    const signature = `${lowChar ? lowChar.id : ''}|${helpChar ? helpChar.id : ''}|${low}|${lowClass}|${help}|${helpClass}|${gear.rev}`
     if (box.dataset.sig === signature) {
       return
     }
@@ -2785,24 +2791,57 @@
     const lowWho = `${lowChar.name} · ${className(lowClass)} ${low}`
     const helpWho = `${helpChar.name} · ${className(helpClass)} ${help}`
     if (note) {
-      note.textContent = `Red for the ${lowWho}. Blue, light blue, or green for the ${helpWho}.`
+      note.textContent = `Places where ${lowWho} can tank the camp, and the drops upgrade them. ${helpWho} can sit and heal.`
     }
-    const helpOk = { blue: true, 'light blue': true, green: true }
+    const byId = gear.byId || {}
+    const weights = weightsFor(lowChar, gear.classWeights)
+    const drops = new Map()
+    for (const item of Object.values(byId)) {
+      if (!item || !canWear(item, lowChar)) {
+        continue
+      }
+      if (item.l && Number(item.l) > low) {
+        continue
+      }
+      const result = bestGain(item, lowChar, byId, weights)
+      if (!result || result.worn || !(result.gain > 0)) {
+        continue
+      }
+      for (const drop of Array.isArray(item.z) ? item.z : []) {
+        const npc = drop && drop[0] ? String(drop[0]).trim().toLowerCase() : ''
+        const zone = drop && drop[1] ? String(drop[1]).trim().toLowerCase() : ''
+        if (!npc) {
+          continue
+        }
+        const key = `${zone}|${npc}`
+        if (!drops.has(key)) {
+          drops.set(key, [])
+        }
+        drops.get(key).push({ name: item.n || '', gain: result.gain })
+      }
+    }
     const zones = new Map()
     for (const camp of powerCampList()) {
       const pair = levelPair(camp.level)
-      if (!pair) {
+      if (!pair || pair.high > low + 4) {
         continue
       }
       const [lowBand, lowHex] = conBand(pair.low, pair.high, low)
       const [helpBand, helpHex] = conBand(pair.low, pair.high, help)
-      if (lowBand !== 'red' || !helpOk[helpBand]) {
+      if (lowBand !== 'yellow' && lowBand !== 'red') {
         continue
       }
-      if (!zones.has(camp.slug)) {
-        zones.set(camp.slug, { slug: camp.slug, name: camp.zone, camps: [] })
+      if (helpBand === 'red' || helpBand === 'yellow') {
+        continue
       }
-      zones.get(camp.slug).camps.push({
+      const gearHere = (drops.get(`${camp.zone.toLowerCase()}|${camp.name.toLowerCase()}`) || [])
+        .slice()
+        .sort((left, right) => right.gain - left.gain || left.name.localeCompare(right.name))
+      if (!zones.has(camp.slug)) {
+        zones.set(camp.slug, { slug: camp.slug, name: camp.zone, camps: [], upgrades: 0 })
+      }
+      const section = zones.get(camp.slug)
+      section.camps.push({
         name: camp.name,
         level: camp.level,
         mid: Math.round((pair.low + pair.high) / 2),
@@ -2810,18 +2849,27 @@
         lowHex,
         helpBand,
         helpHex,
+        gear: gearHere.slice(0, 4),
       })
+      section.upgrades += gearHere.length
     }
-    const sections = [...zones.values()].sort((left, right) => right.camps.length - left.camps.length || left.name.localeCompare(right.name))
+    const sections = [...zones.values()]
+      .filter((section) => section.upgrades > 0)
+      .sort((left, right) => right.upgrades - left.upgrades || right.camps.length - left.camps.length || left.name.localeCompare(right.name))
+      .slice(0, 8)
     for (const section of sections) {
-      section.camps.sort((left, right) => left.mid - right.mid || left.name.localeCompare(right.name))
+      section.camps.sort((left, right) => right.gear.length - left.gear.length || left.mid - right.mid || left.name.localeCompare(right.name))
       const zoneTitle = document.createElement('h3')
       const zoneLink = document.createElement('a')
       zoneLink.href = `/zones/${section.slug}`
-      zoneLink.textContent = `${section.name} · ${section.camps.length}`
+      zoneLink.textContent = section.name
       zoneTitle.append(zoneLink)
       results.append(zoneTitle)
-      for (const camp of section.camps) {
+      const why = document.createElement('p')
+      why.className = 'mm-power-why'
+      why.textContent = `${section.upgrades} upgrade${section.upgrades === 1 ? '' : 's'} for ${lowChar.name}. Camps here are close enough for level ${low} to tank.`
+      results.append(why)
+      for (const camp of section.camps.filter((row) => row.gear.length).slice(0, 6)) {
         const line = document.createElement('div')
         line.className = 'mm-farm-npc'
         const npcLink = document.createElement('a')
@@ -2832,21 +2880,34 @@
         level.textContent = camp.level
         const con = document.createElement('span')
         con.className = 'mm-power-con'
-        con.textContent = `${camp.lowBand} for ${low} · ${camp.helpBand} for ${help}`
+        con.textContent = `${camp.lowBand} for ${lowChar.name} · ${camp.helpBand} for ${helpChar.name}`
         line.append(
-          powerConSquare(camp.lowBand, camp.lowHex, `About ${camp.lowBand} to level ${low}`),
-          powerConSquare(camp.helpBand, camp.helpHex, `About ${camp.helpBand} to level ${help}`),
+          powerConSquare(camp.lowBand, camp.lowHex, `About ${camp.lowBand} to ${lowChar.name}`),
+          powerConSquare(camp.helpBand, camp.helpHex, `About ${camp.helpBand} to ${helpChar.name}`),
           npcLink,
           level,
           con,
         )
         results.append(line)
+        const list = document.createElement('ul')
+        for (const piece of camp.gear) {
+          const item = document.createElement('li')
+          const link = document.createElement('a')
+          link.href = `/items/${itemSlug(piece.name)}`
+          link.textContent = piece.name
+          const gain = document.createElement('span')
+          gain.className = 'mm-up'
+          gain.textContent = `+${piece.gain}`
+          item.append(link, gain)
+          list.append(item)
+        }
+        results.append(list)
       }
     }
     if (!sections.length) {
       const empty = document.createElement('p')
       empty.className = 'mm-farm-note'
-      empty.textContent = 'No camps are red for the low level and blue, light blue, or green for the helper.'
+      empty.textContent = `No tankable camps with upgrades for ${lowChar.name} yet.`
       results.append(empty)
     }
   }
