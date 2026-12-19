@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.32
+// @version      1.59.33
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.32'
+  const skinVersion = '1.59.33'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -306,15 +306,18 @@
     }
     #mm-power-level h2 { margin: 0 0 4px; font-size: 1.15rem; }
     #mm-power-level .mm-farm-note { margin: 0 0 12px; color: hsl(var(--muted-foreground)); font-size: 13px; }
-    #mm-power-level .mm-power-fields { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 12px; }
-    #mm-power-level label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-    #mm-power-level input, #mm-power-level select {
-      padding: 4px 6px;
-      color: hsl(var(--foreground));
-      background: hsl(var(--background));
+    #mm-level-chars, #mm-power-level .mm-power-picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 12px; }
+    #mm-level-chars button, #mm-power-level .mm-power-picks button {
       border: 1px solid hsl(var(--border));
+      background: hsl(var(--card));
+      color: hsl(var(--foreground));
+      border-radius: 8px;
+      padding: 4px 10px;
+      font: 600 13px/1.2 Georgia, "Palatino Linotype", serif;
+      cursor: pointer;
     }
-    #mm-power-level input { width: 4.2rem; }
+    #mm-level-chars button.mm-on, #mm-power-level .mm-power-picks button.mm-on { border-color: hsl(var(--primary)); color: hsl(var(--primary)); }
+    #mm-power-level .mm-power-who { width: 100%; color: hsl(var(--muted-foreground)); font-size: 13px; }
     #mm-power-level h3 { margin: 14px 0 6px; font-size: 1rem; }
     #mm-power-level h3 a { color: hsl(var(--primary)); }
     #mm-power-level .mm-farm-npc { margin: 6px 0 2px; font-size: 14px; }
@@ -2606,53 +2609,113 @@
     return powerCampRows
   }
 
-  function storedPowerLevel(key) {
-    const saved = Math.round(Number(GM_getValue(key, 0)))
-    if (saved >= 1 && saved <= 60) {
-      return saved
+  function powerCharacter(key) {
+    const id = String(GM_getValue(key, '') || '')
+    if (!id) {
+      return null
     }
-    return 0
+    return arcaneRoster().characters.find((row) => row.id === id) || null
   }
 
-  function storedPowerClass(key, fallback) {
-    const saved = String(GM_getValue(key, '') || '')
-    if (classLabel[saved]) {
-      return saved
-    }
-    return fallback
+  function characterButton(row, on) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    const named = className(row.class) || row.class || ''
+    button.textContent = named ? `${row.name} · ${named} ${row.level}` : `${row.name} · ${row.level}`
+    button.classList.toggle('mm-on', on)
+    return button
   }
 
-  function powerClassSelect(id, label, value) {
-    const wrap = document.createElement('label')
-    wrap.append(document.createTextNode(label))
-    const select = document.createElement('select')
-    select.id = id
-    select.setAttribute('aria-label', label)
-    for (const [code, name] of Object.entries(classLabel)) {
-      const option = document.createElement('option')
-      option.value = code
-      option.textContent = name
-      select.append(option)
+  function paintPowerPicks(box) {
+    const fields = box.querySelector('.mm-power-fields')
+    if (!fields) {
+      return
     }
-    select.value = value
-    wrap.append(select)
-    return wrap
+    const { characters, character } = arcaneRoster()
+    const lowId = String(GM_getValue('mm-power-low-id', '') || '')
+    const helpId = String(GM_getValue('mm-power-help-id', '') || '') || (character ? character.id : '')
+    const signature = `${lowId}|${helpId}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}`
+    if (fields.dataset.sig === signature) {
+      return
+    }
+    fields.dataset.sig = signature
+    fields.replaceChildren()
+    if (!characters.length) {
+      const empty = document.createElement('p')
+      empty.className = 'mm-farm-note'
+      empty.textContent = 'No saved characters yet.'
+      fields.append(empty)
+      return
+    }
+    const rows = [
+      ['Leveling', 'mm-power-low-id', lowId],
+      ['Helping', 'mm-power-help-id', helpId],
+    ]
+    for (const [label, key, selected] of rows) {
+      const who = document.createElement('div')
+      who.className = 'mm-power-who'
+      who.textContent = label
+      const picks = document.createElement('div')
+      picks.className = 'mm-power-picks'
+      for (const row of characters) {
+        const button = characterButton(row, row.id === selected)
+        button.addEventListener('click', () => {
+          GM_setValue(key, row.id)
+          box.dataset.sig = ''
+          fields.dataset.sig = ''
+          paintPowerLevel()
+        })
+        picks.append(button)
+      }
+      fields.append(who, picks)
+    }
   }
 
-  function powerLevelField(id, label, value) {
-    const wrap = document.createElement('label')
-    wrap.append(document.createTextNode(label))
-    const input = document.createElement('input')
-    input.id = id
-    input.type = 'number'
-    input.min = '1'
-    input.max = '60'
-    input.setAttribute('aria-label', label)
-    if (value) {
-      input.value = String(value)
+  function paintLevelChars() {
+    if (page.location.pathname !== '/leveling') {
+      const stale = document.getElementById('mm-level-chars')
+      if (stale) {
+        stale.remove()
+      }
+      return
     }
-    wrap.append(input)
-    return wrap
+    const controls = findLeveling()
+    if (!controls || !controls.bar) {
+      return
+    }
+    let box = document.getElementById('mm-level-chars')
+    if (!box) {
+      box = document.createElement('div')
+      box.id = 'mm-level-chars'
+      box.setAttribute('aria-label', 'Your characters')
+    }
+    const note = document.getElementById('mm-con-note')
+    const anchor = note && note.parentElement === controls.bar.parentElement ? note : controls.bar
+    if (anchor.nextElementSibling !== box) {
+      anchor.insertAdjacentElement('afterend', box)
+    }
+    const { characters, character } = arcaneRoster()
+    const active = character ? character.id : ''
+    const signature = `${active}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}`
+    if (box.dataset.sig === signature) {
+      return
+    }
+    box.dataset.sig = signature
+    box.replaceChildren()
+    if (!characters.length) {
+      const empty = document.createElement('span')
+      empty.className = 'mm-farm-note'
+      empty.textContent = 'No saved characters yet.'
+      box.append(empty)
+      return
+    }
+    for (const row of characters) {
+      const button = characterButton(row, row.id === active)
+      button.addEventListener('click', () => {
+        chooseCharacter(row.id)
+      })
+      box.append(button)
+    }
   }
 
   function powerConSquare(band, hex, title) {
@@ -2686,55 +2749,23 @@
       note.className = 'mm-farm-note'
       const fields = document.createElement('div')
       fields.className = 'mm-power-fields'
-      const lowClass = storedPowerClass('mm-power-low-class', 'FTR')
-      const helpClass = storedPowerClass('mm-power-help-class', levelingClassCode() || 'DRU')
-      const helpLevel = storedPowerLevel('mm-power-help') || storedYouLevel()
-      fields.append(
-        powerLevelField('mm-power-low', 'Low level', storedPowerLevel('mm-power-low')),
-        powerClassSelect('mm-power-low-class', 'Low class', lowClass),
-        powerLevelField('mm-power-help', 'Helper level', helpLevel),
-        powerClassSelect('mm-power-help-class', 'Helper class', helpClass),
-      )
       const results = document.createElement('div')
       results.className = 'mm-power-results'
-      const remember = () => {
-        const lowInput = document.getElementById('mm-power-low')
-        const helpInput = document.getElementById('mm-power-help')
-        const lowClassInput = document.getElementById('mm-power-low-class')
-        const helpClassInput = document.getElementById('mm-power-help-class')
-        if (lowInput && lowInput.value) {
-          GM_setValue('mm-power-low', clampLevel(lowInput.value))
-        }
-        if (helpInput && helpInput.value) {
-          GM_setValue('mm-power-help', clampLevel(helpInput.value))
-        }
-        if (lowClassInput) {
-          GM_setValue('mm-power-low-class', lowClassInput.value)
-        }
-        if (helpClassInput) {
-          GM_setValue('mm-power-help-class', helpClassInput.value)
-        }
-        box.dataset.sig = ''
-        paintPowerLevel()
-      }
-      fields.addEventListener('input', remember)
-      fields.addEventListener('change', remember)
       box.append(title, note, fields, results)
     }
+    paintPowerPicks(box)
     const farm = document.getElementById('mm-farm-gear')
     const anchor = farm && farm.parentElement === heading.parentElement ? farm : heading
     if (box.nextElementSibling !== anchor) {
       heading.parentElement.insertBefore(box, anchor)
     }
-    const lowInput = box.querySelector('#mm-power-low')
-    const helpInput = box.querySelector('#mm-power-help')
-    const lowClassInput = box.querySelector('#mm-power-low-class')
-    const helpClassInput = box.querySelector('#mm-power-help-class')
-    const low = lowInput && lowInput.value ? clampLevel(lowInput.value) : 0
-    const help = helpInput && helpInput.value ? clampLevel(helpInput.value) : 0
-    const lowClass = lowClassInput ? lowClassInput.value : 'FTR'
-    const helpClass = helpClassInput ? helpClassInput.value : 'DRU'
-    const signature = `${low}|${lowClass}|${help}|${helpClass}`
+    const lowChar = powerCharacter('mm-power-low-id')
+    const helpChar = powerCharacter('mm-power-help-id') || arcaneRoster().character
+    const low = lowChar ? clampLevel(lowChar.level) : 0
+    const help = helpChar ? clampLevel(helpChar.level) : 0
+    const lowClass = lowChar ? lowChar.class : ''
+    const helpClass = helpChar ? helpChar.class : ''
+    const signature = `${lowChar ? lowChar.id : ''}|${helpChar ? helpChar.id : ''}|${low}|${lowClass}|${help}|${helpClass}`
     if (box.dataset.sig === signature) {
       return
     }
@@ -2745,14 +2776,14 @@
       return
     }
     results.replaceChildren()
-    if (!low || !help) {
+    if (!lowChar || !helpChar) {
       if (note) {
-        note.textContent = 'Put in the low level and class, and the helper level and class.'
+        note.textContent = 'Click who is leveling, and who is helping.'
       }
       return
     }
-    const lowWho = `${className(lowClass)} ${low}`
-    const helpWho = `${className(helpClass)} ${help}`
+    const lowWho = `${lowChar.name} · ${className(lowClass)} ${low}`
+    const helpWho = `${helpChar.name} · ${className(helpClass)} ${help}`
     if (note) {
       note.textContent = `Red for the ${lowWho}. Blue, light blue, or green for the ${helpWho}.`
     }
@@ -2822,6 +2853,7 @@
 
   function watchLevelingPage() {
     if (page.location.pathname !== '/leveling') {
+      paintLevelChars()
       paintPlaceGear()
       paintPowerLevel()
       paintFarmGear()
@@ -2831,6 +2863,7 @@
     if (controls) {
       ensureYouLevel(controls)
       paintCons()
+      paintLevelChars()
       paintFarmGear()
       paintPowerLevel()
       paintPlaceGear()
