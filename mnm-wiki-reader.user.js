@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.37
+// @version      1.59.38
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.37'
+  const skinVersion = '1.59.38'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -318,6 +318,18 @@
     }
     #mm-level-chars button.mm-on, #mm-power-level .mm-power-picks button.mm-on { border-color: hsl(var(--primary)); color: hsl(var(--primary)); }
     #mm-power-level .mm-power-who { width: 100%; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-power-level .mm-power-other { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+    #mm-power-level .mm-power-other label { display: flex; align-items: center; gap: 6px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-power-level .mm-power-other input, #mm-power-level .mm-power-other select {
+      border: 1px solid hsl(var(--border));
+      background: hsl(var(--card));
+      color: hsl(var(--foreground));
+      border-radius: 8px;
+      padding: 4px 8px;
+      font: 600 13px/1.2 Georgia, "Palatino Linotype", serif;
+    }
+    #mm-power-level .mm-power-other input[type="number"] { width: 4.5rem; }
+    #mm-power-level .mm-power-other input[type="text"] { width: 9rem; }
     #mm-power-level .mm-power-tier { margin: 16px 0 4px; font-size: 1.05rem; }
     #mm-power-level h3 { margin: 14px 0 6px; font-size: 1rem; }
     #mm-power-level h3 a { color: hsl(var(--primary)); }
@@ -2659,12 +2671,55 @@
     return powerLootRows
   }
 
+  function powerOtherKey(key) {
+    return key === 'mm-power-low-id' ? 'mm-power-low-other' : 'mm-power-help-other'
+  }
+
+  function powerOther(key) {
+    const saved = GM_getValue(powerOtherKey(key), null)
+    const row = saved && typeof saved === 'object' ? saved : {}
+    const level = Math.round(Number(row.level))
+    const klass = String(row.class || '')
+    if (!klass || !Number.isFinite(level) || level < 1) {
+      return null
+    }
+    return {
+      id: 'other',
+      name: String(row.name || '').trim() || 'Someone else',
+      class: klass,
+      level: clampLevel(level),
+      wearing: {},
+      marks: {},
+      weights: {},
+      dual: false,
+    }
+  }
+
   function powerCharacter(key) {
     const id = String(GM_getValue(key, '') || '')
+    if (id === 'other') {
+      return powerOther(key)
+    }
     if (!id) {
       return null
     }
     return arcaneRoster().characters.find((row) => row.id === id) || null
+  }
+
+  function powerHelpCharacter() {
+    const picked = powerCharacter('mm-power-help-id')
+    if (picked) {
+      return picked
+    }
+    if (String(GM_getValue('mm-power-help-id', '') || '')) {
+      return null
+    }
+    const viewed = arcaneRoster().character
+    const lowId = String(GM_getValue('mm-power-low-id', '') || '')
+    if (viewed && viewed.id !== lowId) {
+      return viewed
+    }
+    return null
   }
 
   function characterButton(row, on) {
@@ -2683,41 +2738,109 @@
     }
     const { characters, character } = arcaneRoster()
     const lowId = String(GM_getValue('mm-power-low-id', '') || '')
-    const helpId = String(GM_getValue('mm-power-help-id', '') || '') || (character ? character.id : '')
-    const signature = `${lowId}|${helpId}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}`
+    const helpSaved = String(GM_getValue('mm-power-help-id', '') || '')
+    const helpId = helpSaved || (character && character.id !== lowId ? character.id : '')
+    const lowOther = GM_getValue('mm-power-low-other', {}) || {}
+    const helpOther = GM_getValue('mm-power-help-other', {}) || {}
+    const signature = `${lowId}|${helpId}|${lowOther.level || ''}|${lowOther.class || ''}|${helpOther.level || ''}|${helpOther.class || ''}|${characters.map((row) => `${row.id}:${row.name}:${row.level}:${row.class}`).join(',')}`
     if (fields.dataset.sig === signature) {
       return
     }
     fields.dataset.sig = signature
     fields.replaceChildren()
-    if (!characters.length) {
-      const empty = document.createElement('p')
-      empty.className = 'mm-farm-note'
-      empty.textContent = 'No saved characters yet.'
-      fields.append(empty)
-      return
-    }
     const rows = [
-      ['Leveling', 'mm-power-low-id', lowId],
-      ['Helping', 'mm-power-help-id', helpId],
+      ['Leveling', 'mm-power-low-id', lowId, helpId],
+      ['Helping', 'mm-power-help-id', helpId, lowId],
     ]
-    for (const [label, key, selected] of rows) {
+    for (const [label, key, selected, blocked] of rows) {
       const who = document.createElement('div')
       who.className = 'mm-power-who'
       who.textContent = label
       const picks = document.createElement('div')
       picks.className = 'mm-power-picks'
       for (const row of characters) {
+        if (blocked && row.id === blocked) {
+          continue
+        }
         const button = characterButton(row, row.id === selected)
         button.addEventListener('click', () => {
           GM_setValue(key, row.id)
+          const otherKey = key === 'mm-power-low-id' ? 'mm-power-help-id' : 'mm-power-low-id'
+          if (String(GM_getValue(otherKey, '') || '') === row.id) {
+            GM_setValue(otherKey, '')
+          }
           box.dataset.sig = ''
           fields.dataset.sig = ''
           paintPowerLevel()
         })
         picks.append(button)
       }
+      const other = document.createElement('button')
+      other.type = 'button'
+      other.textContent = 'Someone else'
+      other.classList.toggle('mm-on', selected === 'other')
+      other.addEventListener('click', () => {
+        GM_setValue(key, 'other')
+        box.dataset.sig = ''
+        fields.dataset.sig = ''
+        paintPowerLevel()
+      })
+      picks.append(other)
       fields.append(who, picks)
+      if (selected === 'other') {
+        const saved = GM_getValue(powerOtherKey(key), {}) || {}
+        const form = document.createElement('div')
+        form.className = 'mm-power-other'
+        const nameLabel = document.createElement('label')
+        nameLabel.textContent = 'Name'
+        const name = document.createElement('input')
+        name.type = 'text'
+        name.value = String(saved.name || '')
+        name.placeholder = 'Optional'
+        name.addEventListener('change', () => {
+          GM_setValue(powerOtherKey(key), { ...saved, name: name.value, level: saved.level, class: saved.class })
+          box.dataset.sig = ''
+          paintPowerLevel()
+        })
+        nameLabel.append(name)
+        const levelLabel = document.createElement('label')
+        levelLabel.textContent = 'Level'
+        const level = document.createElement('input')
+        level.type = 'number'
+        level.min = '1'
+        level.max = '60'
+        level.value = saved.level ? String(saved.level) : ''
+        level.addEventListener('change', () => {
+          GM_setValue(powerOtherKey(key), { name: name.value, level: level.value, class: klass.value })
+          box.dataset.sig = ''
+          fields.dataset.sig = ''
+          paintPowerLevel()
+        })
+        levelLabel.append(level)
+        const classLabel = document.createElement('label')
+        classLabel.textContent = 'Class'
+        const klass = document.createElement('select')
+        const blank = document.createElement('option')
+        blank.value = ''
+        blank.textContent = 'Class'
+        klass.append(blank)
+        for (const code of Object.keys(wikiClass)) {
+          const option = document.createElement('option')
+          option.value = code
+          option.textContent = className(code)
+          klass.append(option)
+        }
+        klass.value = String(saved.class || '')
+        klass.addEventListener('change', () => {
+          GM_setValue(powerOtherKey(key), { name: name.value, level: level.value, class: klass.value })
+          box.dataset.sig = ''
+          fields.dataset.sig = ''
+          paintPowerLevel()
+        })
+        classLabel.append(klass)
+        form.append(nameLabel, levelLabel, classLabel)
+        fields.append(form)
+      }
     }
   }
 
@@ -2841,14 +2964,14 @@
       heading.parentElement.insertBefore(box, anchor)
     }
     const lowChar = powerCharacter('mm-power-low-id')
-    const helpChar = powerCharacter('mm-power-help-id') || arcaneRoster().character
+    const helpChar = powerHelpCharacter()
     const low = lowChar ? clampLevel(lowChar.level) : 0
     const help = helpChar ? clampLevel(helpChar.level) : 0
     const lowClass = lowChar ? lowChar.class : ''
     const helpClass = helpChar ? helpChar.class : ''
     const gear = readGear()
     const matPick = String(GM_getValue('mm-power-mat', '') || '')
-    const signature = `${lowChar ? lowChar.id : ''}|${helpChar ? helpChar.id : ''}|${low}|${lowClass}|${help}|${helpClass}|${gear.rev}|${matPick}`
+    const signature = `${lowChar ? `${lowChar.id}:${lowChar.name}` : ''}|${helpChar ? `${helpChar.id}:${helpChar.name}` : ''}|${low}|${lowClass}|${help}|${helpClass}|${gear.rev}|${matPick}`
     if (box.dataset.sig === signature) {
       return
     }
@@ -2865,7 +2988,16 @@
         staleMats.remove()
       }
       if (note) {
-        note.textContent = 'Click who is leveling, and who is helping.'
+        note.textContent = 'Pick who is leveling, and who is helping. Use Someone else if they are not one of your characters.'
+      }
+      return
+    }
+    if (lowChar.id !== 'other' && lowChar.id === helpChar.id) {
+      if (staleMats) {
+        staleMats.remove()
+      }
+      if (note) {
+        note.textContent = 'Pick two different characters. You cannot power level yourself.'
       }
       return
     }
