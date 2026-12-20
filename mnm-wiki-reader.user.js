@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.39
+// @version      1.59.40
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -393,6 +393,18 @@
       cursor: pointer;
     }
     #mm-farm-mats .mm-power-mats button.mm-on { border-color: hsl(var(--primary)); color: hsl(var(--primary)); }
+    #mm-farm-mats .mm-farm-picks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+    #mm-farm-mats .mm-farm-picks label { display: flex; align-items: center; gap: 6px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-farm-mats .mm-farm-picks select, #mm-farm-mats .mm-farm-picks input {
+      border: 1px solid hsl(var(--border));
+      background: hsl(var(--card));
+      color: hsl(var(--foreground));
+      border-radius: 8px;
+      padding: 4px 8px;
+      font: 600 13px/1.2 Georgia, "Palatino Linotype", serif;
+    }
+    #mm-farm-mats .mm-farm-picks input[type="number"] { width: 4.5rem; }
+    #mm-farm-mats .mm-farm-best { margin: 0 0 8px; }
     #mm-place-gear {
       margin: 18px 0 8px;
       padding: 12px 14px;
@@ -3267,6 +3279,45 @@
     }
   }
 
+  function farmMatChoices() {
+    const names = new Set()
+    for (const mats of powerLootList().values()) {
+      for (const mat of mats) {
+        if (powerMatKind(mat.name)) {
+          names.add(mat.name)
+        }
+      }
+    }
+    return [...names].sort((left, right) => {
+      const kind = powerMatKinds.indexOf(powerMatKind(left)) - powerMatKinds.indexOf(powerMatKind(right))
+      return kind || left.localeCompare(right)
+    })
+  }
+
+  function farmMatMatch(mat, pick) {
+    if (!pick) {
+      return false
+    }
+    if (pick.startsWith('kind:')) {
+      return powerMatKind(mat.name) === pick.slice(5)
+    }
+    return mat.name === pick
+  }
+
+  function farmMatLabel(pick) {
+    if (!pick) {
+      return ''
+    }
+    if (pick.startsWith('kind:')) {
+      return pick.slice(5).toLowerCase()
+    }
+    return pick
+  }
+
+  function farmCommon(name) {
+    return /^(?:a|an) /i.test(String(name || ''))
+  }
+
   function paintFarmMats() {
     if (page.location.pathname !== '/leveling') {
       const stale = document.getElementById('mm-farm-mats')
@@ -3283,16 +3334,45 @@
     if (!box) {
       box = document.createElement('section')
       box.id = 'mm-farm-mats'
+    }
+    if (!box.querySelector('.mm-farm-picks') || !box.querySelector('.mm-farm-mat-results')) {
       box.setAttribute('aria-label', 'Where do I farm materials?')
       const title = document.createElement('h2')
-      title.textContent = 'Where do I farm wool?'
+      title.textContent = 'Where do I farm materials?'
       const note = document.createElement('p')
       note.className = 'mm-farm-note'
-      const mats = document.createElement('div')
-      mats.className = 'mm-power-mats'
+      const picks = document.createElement('div')
+      picks.className = 'mm-farm-picks'
+      const matLabel = document.createElement('label')
+      matLabel.textContent = 'Material'
+      const select = document.createElement('select')
+      select.setAttribute('aria-label', 'Farm material')
+      matLabel.append(select)
+      const levelLabel = document.createElement('label')
+      levelLabel.textContent = 'Level'
+      const level = document.createElement('input')
+      level.type = 'number'
+      level.min = '1'
+      level.max = '60'
+      level.setAttribute('aria-label', 'Farm material level')
+      levelLabel.append(level)
+      picks.append(matLabel, levelLabel)
       const results = document.createElement('div')
       results.className = 'mm-farm-mat-results'
-      box.append(title, note, mats, results)
+      box.replaceChildren(title, note, picks, results)
+      select.addEventListener('change', () => {
+        GM_setValue('mm-farm-mat', select.value)
+        box.dataset.sig = ''
+        paintFarmMats()
+      })
+      level.addEventListener('change', () => {
+        const next = findLeveling()
+        if (next) {
+          reactChange(next.level, clampLevel(level.value))
+        }
+        box.dataset.sig = ''
+        paintFarmMats()
+      })
     }
     const power = document.getElementById('mm-power-level')
     const farm = document.getElementById('mm-farm-gear')
@@ -3304,71 +3384,180 @@
     if (box.nextElementSibling !== anchor) {
       heading.parentElement.insertBefore(box, anchor)
     }
-    const kind = powerMatKinds.includes(String(GM_getValue('mm-farm-mat', 'Wool') || ''))
-      ? String(GM_getValue('mm-farm-mat', 'Wool'))
-      : 'Wool'
-    const you = storedYouLevel() || farmingLevel()
-    const signature = `${kind}|${you}`
+    const choices = farmMatChoices()
+    const saved = String(GM_getValue('mm-farm-mat', '') || '')
+    const pick = saved.startsWith('kind:') && powerMatKinds.includes(saved.slice(5))
+      ? saved
+      : choices.includes(saved)
+        ? saved
+        : powerMatKinds.includes(saved)
+          ? `kind:${saved}`
+          : ''
+    const farmLevel = farmingLevel()
+    const signature = `${pick}|${farmLevel}|${choices.join(',')}`
+    const select = box.querySelector('select[aria-label="Farm material"]')
+    const levelInput = box.querySelector('input[aria-label="Farm material level"]')
+    if (select && select.dataset.sig !== choices.join(',')) {
+      select.dataset.sig = choices.join(',')
+      select.replaceChildren()
+      const blank = document.createElement('option')
+      blank.value = ''
+      blank.textContent = 'Pick a material'
+      select.append(blank)
+      for (const kind of powerMatKinds) {
+        const group = document.createElement('optgroup')
+        group.label = kind
+        const all = document.createElement('option')
+        all.value = `kind:${kind}`
+        all.textContent = `All ${kind.toLowerCase()}`
+        group.append(all)
+        for (const name of choices.filter((item) => powerMatKind(item) === kind)) {
+          const option = document.createElement('option')
+          option.value = name
+          option.textContent = name
+          group.append(option)
+        }
+        select.append(group)
+      }
+    }
+    if (select && document.activeElement !== select && select.value !== pick) {
+      select.value = pick
+    }
+    if (levelInput && document.activeElement !== levelInput && levelInput.value !== String(farmLevel)) {
+      levelInput.value = String(farmLevel)
+    }
     if (box.dataset.sig === signature) {
       return
     }
     box.dataset.sig = signature
     const title = box.querySelector('h2')
     const note = box.querySelector('.mm-farm-note')
-    const matsBox = box.querySelector('.mm-power-mats')
     const results = box.querySelector('.mm-farm-mat-results')
     if (title) {
-      title.textContent = `Where do I farm ${kind.toLowerCase()}?`
-    }
-    if (note) {
-      note.textContent = `Camps that drop ${kind.toLowerCase()}. Colors against level ${you}.`
-    }
-    if (matsBox) {
-      matsBox.replaceChildren()
-      for (const choice of powerMatKinds) {
-        const button = document.createElement('button')
-        button.type = 'button'
-        button.textContent = choice
-        button.classList.toggle('mm-on', choice === kind)
-        button.addEventListener('click', () => {
-          GM_setValue('mm-farm-mat', choice)
-          box.dataset.sig = ''
-          paintFarmMats()
-        })
-        matsBox.append(button)
-      }
+      title.textContent = 'Where do I farm materials?'
     }
     if (!results) {
       return
     }
     results.replaceChildren()
+    if (!pick) {
+      if (note) {
+        note.textContent = 'Pick a material. The list shows where it drops, the levels, and the best camps for consecutive drops.'
+      }
+      return
+    }
+    const label = farmMatLabel(pick)
     const loot = powerLootList()
     const zones = new Map()
+    const byName = new Map()
+    let lowest = 99
+    let highest = 0
+    let farmLowest = 99
     for (const camp of powerCampList()) {
-      const mats = (loot.get(camp.name.toLowerCase()) || []).filter((mat) => powerMatKind(mat.name) === kind)
+      const mats = (loot.get(camp.name.toLowerCase()) || []).filter((mat) => farmMatMatch(mat, pick))
       if (!mats.length) {
         continue
       }
       const pair = levelPair(camp.level)
+      const mid = pair ? Math.round((pair.low + pair.high) / 2) : 0
+      if (pair) {
+        lowest = Math.min(lowest, pair.low)
+        highest = Math.max(highest, pair.high)
+      }
+      const farmable = Boolean(pair && pair.high <= farmLevel + 4)
+      if (farmable && pair) {
+        farmLowest = Math.min(farmLowest, pair.low)
+      }
       if (!zones.has(camp.slug)) {
         zones.set(camp.slug, { slug: camp.slug, name: camp.zone, camps: [], low: 99, high: 0 })
       }
       const section = zones.get(camp.slug)
-      const mid = pair ? Math.round((pair.low + pair.high) / 2) : 0
-      section.camps.push({ name: camp.name, level: camp.level, mid, pair, mats })
+      const row = { slug: camp.slug, zone: camp.zone, name: camp.name, level: camp.level, mid, pair, mats, farmable }
+      section.camps.push(row)
       if (pair) {
         section.low = Math.min(section.low, pair.low)
         section.high = Math.max(section.high, pair.high)
       }
+      const key = camp.name.toLowerCase()
+      if (!byName.has(key)) {
+        byName.set(key, { ...row, zones: [camp.zone], zoneCount: 1 })
+      } else {
+        const known = byName.get(key)
+        if (!known.zones.includes(camp.zone)) {
+          known.zones.push(camp.zone)
+          known.zoneCount += 1
+        }
+        const knownRate = Math.max(0, ...known.mats.map((mat) => mat.rate || 0))
+        const nextRate = Math.max(0, ...mats.map((mat) => mat.rate || 0))
+        if (nextRate > knownRate) {
+          known.mats = mats
+        }
+      }
     }
-    const ordered = [...zones.values()].sort((left, right) => left.low - right.low || left.name.localeCompare(right.name))
-    if (!ordered.length) {
-      const empty = document.createElement('p')
-      empty.className = 'mm-farm-note'
-      empty.textContent = `No camps dropping ${kind.toLowerCase()} yet.`
-      results.append(empty)
+    if (note) {
+      if (lowest > 90) {
+        note.textContent = `No camps dropping ${label} yet.`
+      } else if (farmLowest < 99) {
+        note.textContent = `${label} drops from level ${lowest} to ${highest}. At level ${farmLevel}, the lowest drop is level ${farmLowest}. Best consecutive drops are the common camps you can keep killing.`
+      } else {
+        note.textContent = `${label} drops from level ${lowest} to ${highest}. At level ${farmLevel}, nothing in that range is safe to farm yet.`
+      }
+    }
+    if (lowest > 90) {
       return
     }
+    const best = [...byName.values()]
+      .filter((camp) => camp.farmable)
+      .map((camp) => {
+        const rate = Math.max(0, ...camp.mats.map((mat) => mat.rate || 0))
+        const common = farmCommon(camp.name) ? 40 : 0
+        const easy = camp.pair && camp.pair.high <= farmLevel ? 15 : 0
+        const close = camp.pair ? Math.max(0, 20 - Math.abs(farmLevel - camp.mid)) : 0
+        return { camp, score: common + (rate || 12) + camp.zoneCount * 3 + easy + close }
+      })
+      .sort((left, right) => right.score - left.score || left.camp.mid - right.camp.mid || left.camp.name.localeCompare(right.camp.name))
+      .slice(0, 8)
+    if (best.length) {
+      const bestTitle = document.createElement('h3')
+      bestTitle.textContent = `Best consecutive drops at level ${farmLevel}`
+      results.append(bestTitle)
+      for (const row of best) {
+        const camp = row.camp
+        const line = document.createElement('div')
+        line.className = 'mm-farm-npc mm-farm-best'
+        const npcLink = document.createElement('a')
+        npcLink.href = `/npcs/${itemSlug(camp.name)}`
+        npcLink.textContent = camp.name
+        const level = document.createElement('span')
+        level.className = 'mm-farm-level'
+        level.textContent = camp.level
+        line.append(npcLink, level)
+        if (camp.pair) {
+          const [band, hex] = conBand(camp.pair.low, camp.pair.high, farmLevel)
+          const con = document.createElement('span')
+          con.className = 'mm-power-con'
+          con.textContent = `${band} · ${camp.zones.slice(0, 3).join(', ')}`
+          line.append(powerConSquare(band, hex, `About ${band} to level ${farmLevel}`), con)
+        }
+        results.append(line)
+        const lootLine = document.createElement('p')
+        lootLine.className = 'mm-power-loot'
+        camp.mats.forEach((mat, index) => {
+          if (index) {
+            lootLine.append(document.createTextNode(' · '))
+          }
+          const link = document.createElement('a')
+          link.href = `/items/${itemSlug(mat.name)}`
+          link.textContent = mat.rate ? `${mat.name} ${mat.rate}%` : mat.name
+          lootLine.append(link)
+        })
+        results.append(lootLine)
+      }
+    }
+    const whereTitle = document.createElement('h3')
+    whereTitle.textContent = `Where ${label} drops`
+    results.append(whereTitle)
+    const ordered = [...zones.values()].sort((left, right) => left.low - right.low || left.name.localeCompare(right.name))
     for (const section of ordered) {
       const zoneTitle = document.createElement('h3')
       const zoneLink = document.createElement('a')
@@ -3387,12 +3576,12 @@
         level.className = 'mm-farm-level'
         level.textContent = camp.level
         line.append(npcLink, level)
-        if (camp.pair && you) {
-          const [band, hex] = conBand(camp.pair.low, camp.pair.high, you)
+        if (camp.pair) {
+          const [band, hex] = conBand(camp.pair.low, camp.pair.high, farmLevel)
           const con = document.createElement('span')
           con.className = 'mm-power-con'
           con.textContent = band
-          line.append(powerConSquare(band, hex, `About ${band} to level ${you}`), con)
+          line.append(powerConSquare(band, hex, `About ${band} to level ${farmLevel}`), con)
         }
         results.append(line)
         const lootLine = document.createElement('p')
@@ -3564,6 +3753,8 @@
     }
     controls.level.addEventListener('input', queueSave)
     controls.level.addEventListener('change', queueSave)
+    controls.level.addEventListener('input', paintFarmMats)
+    controls.level.addEventListener('change', paintFarmMats)
     controls.klass.addEventListener('change', queueSave)
     controls.solo.addEventListener('click', queueSave)
     controls.group.addEventListener('click', queueSave)
