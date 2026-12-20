@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.40
+// @version      1.59.41
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.38'
+  const skinVersion = '1.59.41'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -436,6 +436,36 @@
       background: transparent;
       border: 1px solid hsl(var(--border));
     }
+    #mm-place-gear .mm-place-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 10px;
+    }
+    #mm-place-gear .mm-place-card {
+      border: 1px solid hsl(var(--border));
+      background: hsl(var(--background));
+      padding: 10px 12px;
+      max-height: 28rem;
+      overflow: auto;
+    }
+    #mm-place-gear .mm-place-card.mm-place-open { grid-column: 1 / -1; max-height: 36rem; }
+    #mm-place-gear .mm-place-card h3 { margin: 0 0 4px; }
+    #mm-place-gear .mm-place-meta { margin: 0 0 8px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+    #mm-place-gear .mm-place-card button.mm-place-open-btn {
+      margin: 0 0 8px;
+      padding: 3px 8px;
+      color: hsl(var(--foreground));
+      background: transparent;
+      border: 1px solid hsl(var(--border));
+      cursor: pointer;
+    }
+    #mm-place-gear .mm-farm-level { margin-left: 6px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+    #mm-place-gear .mm-power-con { margin-left: 8px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+    #mm-place-gear .mm-power-loot { margin: 0 0 6px 18px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-place-gear .mm-power-loot a { color: hsl(var(--primary)); }
+    #mm-place-gear .mm-place-named { margin: 8px 0 2px; font-size: 13px; color: hsl(var(--muted-foreground)); }
+    #mm-place-gear .mm-place-drop { margin: 0 0 6px 18px; font-size: 13px; }
+    #mm-place-gear .mm-place-drop a { color: hsl(var(--primary)); }
     html.mm-reader .mm-grade {
       margin-left: 6px;
       font: 11px/1 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -2310,7 +2340,264 @@
         }
       }
     }
+    for (const camp of powerCampList()) {
+      if (camp.zone) {
+        names.add(camp.zone)
+      }
+    }
     return [...names].sort((left, right) => left.localeCompare(right))
+  }
+
+  function placeZoneCamps(zone) {
+    const want = String(zone || '').trim().toLowerCase()
+    return powerCampList().filter((camp) => camp.zone.toLowerCase() === want)
+  }
+
+  function placeZoneRange(camps) {
+    let low = 99
+    let high = 0
+    for (const camp of camps) {
+      const pair = levelPair(camp.level)
+      if (!pair) {
+        continue
+      }
+      low = Math.min(low, pair.low)
+      high = Math.max(high, pair.high)
+    }
+    return low < 99 ? `${low}-${high}` : ''
+  }
+
+  function placeIsNamed(name) {
+    return !/^(a|an|the) /i.test(String(name || '').trim())
+  }
+
+  function placeZoneDropIndex(zone, byId) {
+    const want = String(zone || '').trim().toLowerCase()
+    const byNpc = new Map()
+    for (const item of Object.values(byId || {})) {
+      if (!item || !item.n) {
+        continue
+      }
+      for (const drop of Array.isArray(item.z) ? item.z : []) {
+        if (!drop || String(drop[1] || '').trim().toLowerCase() !== want) {
+          continue
+        }
+        const npc = String(drop[0] || '').trim()
+        if (!npc) {
+          continue
+        }
+        const key = npc.toLowerCase()
+        const list = byNpc.get(key) || []
+        if (!list.some((row) => row.name === item.n)) {
+          list.push({ name: item.n, item })
+        }
+        byNpc.set(key, list)
+      }
+    }
+    return byNpc
+  }
+
+  function placeNpcDrops(npc, dropIndex, character, byId, weights, you) {
+    const rows = []
+    for (const drop of dropIndex.get(String(npc || '').trim().toLowerCase()) || []) {
+      let gain = 0
+      let upgrade = false
+      if (character && canWear(drop.item, character) && hasScore(drop.item) && !(drop.item.l && Number(drop.item.l) > you)) {
+        const result = bestGain(drop.item, character, byId, weights)
+        if (result && !result.worn && result.gain > 0) {
+          gain = result.gain
+          upgrade = true
+        }
+      }
+      rows.push({ name: drop.name, gain, upgrade })
+    }
+    rows.sort((left, right) => Number(right.upgrade) - Number(left.upgrade) || right.gain - left.gain || left.name.localeCompare(right.name))
+    return rows
+  }
+
+  function placeZoneMobs(zone, dropIndex) {
+    const camps = placeZoneCamps(zone).slice()
+    const seen = new Set(camps.map((camp) => camp.name.toLowerCase()))
+    for (const npc of dropIndex.keys()) {
+      if (seen.has(npc)) {
+        continue
+      }
+      camps.push({ slug: '', zone, name: npc, level: '' })
+    }
+    camps.sort((left, right) => {
+      const leftPair = levelPair(left.level)
+      const rightPair = levelPair(right.level)
+      const leftMid = leftPair ? Math.round((leftPair.low + leftPair.high) / 2) : 99
+      const rightMid = rightPair ? Math.round((rightPair.low + rightPair.high) / 2) : 99
+      return leftMid - rightMid || left.name.localeCompare(right.name)
+    })
+    return camps
+  }
+
+  function placeHuntMobs(camps, you) {
+    const hunt = camps.filter((camp) => {
+      const pair = levelPair(camp.level)
+      return pair && pair.high >= you - 3 && pair.low <= you + 1
+    })
+    if (hunt.length) {
+      return hunt
+    }
+    return camps.slice().sort((left, right) => {
+      const leftPair = levelPair(left.level)
+      const rightPair = levelPair(right.level)
+      const leftGap = leftPair ? Math.abs(Math.round((leftPair.low + leftPair.high) / 2) - you) : 99
+      const rightGap = rightPair ? Math.abs(Math.round((rightPair.low + rightPair.high) / 2) - you) : 99
+      return leftGap - rightGap || left.name.localeCompare(right.name)
+    }).slice(0, 8)
+  }
+
+  function placeOpenZone(zone) {
+    placeQuery = zone
+    const box = document.getElementById('mm-place-gear')
+    const input = box && box.querySelector('input')
+    if (input) {
+      input.value = zone
+    }
+    if (box) {
+      box.dataset.sig = ''
+    }
+    paintPlaceGear()
+  }
+
+  function placeAppendMob(parent, camp, drops, mats, you, bestShown) {
+    const line = document.createElement('div')
+    line.className = 'mm-farm-npc'
+    const pair = levelPair(camp.level)
+    if (pair) {
+      const [band, hex] = conBand(pair.low, pair.high, you)
+      line.append(powerConSquare(band, hex, `About ${band} to level ${you}`))
+    }
+    const npcLink = document.createElement('a')
+    npcLink.href = `/npcs/${itemSlug(camp.name)}`
+    npcLink.textContent = camp.name
+    line.append(npcLink)
+    if (camp.level) {
+      const level = document.createElement('span')
+      level.className = 'mm-farm-level'
+      level.textContent = camp.level
+      line.append(level)
+    }
+    parent.append(line)
+    if (mats.length) {
+      const lootLine = document.createElement('p')
+      lootLine.className = 'mm-power-loot'
+      mats.forEach((mat, index) => {
+        if (index) {
+          lootLine.append(document.createTextNode(' · '))
+        }
+        const link = document.createElement('a')
+        link.href = `/items/${itemSlug(mat.name)}`
+        link.textContent = mat.rate ? `${mat.name} ${mat.rate}%` : mat.name
+        lootLine.append(link)
+      })
+      parent.append(lootLine)
+    }
+    if (drops.length) {
+      const dropLine = document.createElement('p')
+      dropLine.className = 'mm-place-drop'
+      drops.forEach((piece, index) => {
+        if (index) {
+          dropLine.append(document.createTextNode(' · '))
+        }
+        const link = document.createElement('a')
+        link.href = `/items/${itemSlug(piece.name)}`
+        link.textContent = piece.name
+        dropLine.append(link)
+        if (piece.upgrade) {
+          const gain = document.createElement('span')
+          const [color, label] = gainColor(piece.gain, bestShown)
+          gain.className = 'mm-up'
+          gain.style.color = color
+          gain.title = label
+          gain.textContent = formatGain(piece.gain)
+          dropLine.append(gain)
+        }
+      })
+      parent.append(dropLine)
+    }
+  }
+
+  function placeFillCard(card, zone, open, character, byId, weights, you) {
+    const dropIndex = placeZoneDropIndex(zone, byId)
+    const camps = placeZoneMobs(zone, dropIndex)
+    const loot = powerLootList()
+    const title = document.createElement('h3')
+    const zoneLink = document.createElement('a')
+    zoneLink.href = `/zones/${itemSlug(zone)}`
+    zoneLink.textContent = zone
+    title.append(zoneLink)
+    card.append(title)
+    const meta = document.createElement('p')
+    meta.className = 'mm-place-meta'
+    const range = placeZoneRange(camps)
+    meta.textContent = range
+      ? `zone ${range} · ${camps.length} monsters`
+      : `${camps.length} monsters`
+    card.append(meta)
+    if (!open) {
+      const openBtn = document.createElement('button')
+      openBtn.type = 'button'
+      openBtn.className = 'mm-place-open-btn'
+      openBtn.textContent = 'See everything here'
+      openBtn.addEventListener('click', () => {
+        placeOpenZone(zone)
+      })
+      card.append(openBtn)
+    }
+    const shown = open ? camps : placeHuntMobs(camps.filter((camp) => !placeIsNamed(camp.name)), you)
+    const named = open ? camps.filter((camp) => placeIsNamed(camp.name)) : camps.filter((camp) => placeIsNamed(camp.name)).slice(0, 6)
+    const common = open ? shown.filter((camp) => !placeIsNamed(camp.name)) : shown
+    let bestShown = 0
+    for (const camp of camps) {
+      for (const piece of placeNpcDrops(camp.name, dropIndex, character, byId, weights, you)) {
+        if (piece.gain > bestShown) {
+          bestShown = piece.gain
+        }
+      }
+    }
+    if (common.length) {
+      const label = document.createElement('p')
+      label.className = 'mm-place-named'
+      label.textContent = open ? `Monsters (${common.length})` : `Monsters at your level (${common.length})`
+      card.append(label)
+      for (const camp of common) {
+        placeAppendMob(
+          card,
+          camp,
+          placeNpcDrops(camp.name, dropIndex, character, byId, weights, you),
+          loot.get(camp.name.toLowerCase()) || [],
+          you,
+          bestShown,
+        )
+      }
+    }
+    if (named.length) {
+      const label = document.createElement('p')
+      label.className = 'mm-place-named'
+      label.textContent = `Named (${named.length})`
+      card.append(label)
+      for (const camp of named) {
+        placeAppendMob(
+          card,
+          camp,
+          placeNpcDrops(camp.name, dropIndex, character, byId, weights, you),
+          loot.get(camp.name.toLowerCase()) || [],
+          you,
+          bestShown,
+        )
+      }
+    }
+    if (!camps.length) {
+      const empty = document.createElement('p')
+      empty.className = 'mm-farm-note'
+      empty.textContent = `No monsters are listed for ${zone}.`
+      card.append(empty)
+    }
   }
 
   function paintPlaceGear() {
@@ -2381,12 +2668,13 @@
     }
     const note = box.querySelector('.mm-farm-note')
     const who = character ? `${character.name} · ${className(character.class)} ${character.level}` : 'this class'
+    const levelZones = pageZones()
     if (note) {
       note.textContent = character
-        ? `Type a place and this lists upgrades there for ${who}.`
-        : 'Pick a character, then type a place.'
+        ? `Pick a zone and this shows every monster there, the level, and what it has, for ${who}.`
+        : 'Pick a zone and this shows every monster there, the level, and what it has.'
     }
-    const signature = `${placeQuery}|${you}|${code}|${character ? character.id : ''}|${data.rev}|${zones.length}`
+    const signature = `${placeQuery}|${you}|${code}|${character ? character.id : ''}|${data.rev}|${zones.length}|${levelZones.map((zone) => zone.slug).join(',')}`
     if (box.dataset.sig === signature) {
       return
     }
@@ -2397,14 +2685,26 @@
     }
     results.replaceChildren()
     const query = placeQuery.trim().toLowerCase()
+    const weights = character ? weightsFor(character, data.classWeights) : {}
+    const byId = data.byId || {}
+    const cards = document.createElement('div')
+    cards.className = 'mm-place-cards'
     if (!query) {
-      return
-    }
-    if (!character) {
-      const empty = document.createElement('p')
-      empty.className = 'mm-farm-note'
-      empty.textContent = 'Pick a character and this lists gear from that place.'
-      results.append(empty)
+      const start = levelZones.length ? levelZones.map((zone) => zone.name) : zones.slice(0, 6)
+      for (const zone of start) {
+        const card = document.createElement('article')
+        card.className = 'mm-place-card'
+        placeFillCard(card, zone, false, character, byId, weights, you)
+        cards.append(card)
+      }
+      if (!start.length) {
+        const empty = document.createElement('p')
+        empty.className = 'mm-farm-note'
+        empty.textContent = 'Type a place to see every monster there and what it has.'
+        results.append(empty)
+        return
+      }
+      results.append(cards)
       return
     }
     const exact = zones.find((zone) => zone.toLowerCase() === query)
@@ -2412,103 +2712,25 @@
     if (hits.length !== 1) {
       const empty = document.createElement('p')
       empty.className = 'mm-farm-note'
-      empty.textContent = hits.length ? 'More than one place matches. Pick one.' : 'No place by that name is in the item list.'
+      empty.textContent = hits.length ? 'More than one place matches. Pick one.' : 'No place by that name is in the zone list.'
       results.append(empty)
       if (hits.length) {
-        const picks = document.createElement('div')
-        picks.className = 'mm-place-picks'
         for (const zone of hits.slice(0, 12)) {
-          const button = document.createElement('button')
-          button.type = 'button'
-          button.textContent = zone
-          button.addEventListener('click', () => {
-            placeQuery = zone
-            if (input) {
-              input.value = zone
-            }
-            box.dataset.sig = ''
-            paintPlaceGear()
-          })
-          picks.append(button)
+          const card = document.createElement('article')
+          card.className = 'mm-place-card'
+          placeFillCard(card, zone, false, character, byId, weights, you)
+          cards.append(card)
         }
-        results.append(picks)
+        results.append(cards)
       }
       return
     }
     const zone = hits[0]
-    const weights = weightsFor(character, data.classWeights)
-    const byId = data.byId || {}
-    const camps = new Map()
-    for (const item of Object.values(byId)) {
-      if (!item || !item.n || !canWear(item, character) || !hasScore(item)) {
-        continue
-      }
-      if (item.l && Number(item.l) > you) {
-        continue
-      }
-      const drops = (Array.isArray(item.z) ? item.z : []).filter((drop) => drop && drop[1] === zone && drop[0])
-      if (!drops.length) {
-        continue
-      }
-      const result = bestGain(item, character, byId, weights)
-      if (!result || result.worn || !(result.gain > 0)) {
-        continue
-      }
-      for (const drop of drops) {
-        const npc = String(drop[0]).trim()
-        const list = camps.get(npc) || []
-        if (!list.some((row) => row.name === item.n)) {
-          list.push({ name: item.n, gain: result.gain })
-        }
-        camps.set(npc, list)
-      }
-    }
-    const zoneTitle = document.createElement('h3')
-    const zoneLink = document.createElement('a')
-    zoneLink.href = `/zones/${itemSlug(zone)}`
-    zoneLink.textContent = zone
-    zoneTitle.append(zoneLink)
-    results.append(zoneTitle)
-    const ordered = [...camps.entries()].sort((left, right) => left[0].localeCompare(right[0]))
-    let bestShown = 0
-    for (const [, gear] of ordered) {
-      for (const piece of gear) {
-        if (piece.gain > bestShown) {
-          bestShown = piece.gain
-        }
-      }
-    }
-    for (const [npc, gear] of ordered) {
-      gear.sort((left, right) => right.gain - left.gain || left.name.localeCompare(right.name))
-      const line = document.createElement('div')
-      line.className = 'mm-farm-npc'
-      const npcLink = document.createElement('a')
-      npcLink.href = `/npcs/${itemSlug(npc)}`
-      npcLink.textContent = npc
-      line.append(npcLink)
-      const list = document.createElement('ul')
-      for (const piece of gear) {
-        const item = document.createElement('li')
-        const link = document.createElement('a')
-        link.href = `/items/${itemSlug(piece.name)}`
-        link.textContent = piece.name
-        const gain = document.createElement('span')
-        const [color, label] = gainColor(piece.gain, bestShown)
-        gain.className = 'mm-up'
-        gain.style.color = color
-        gain.title = label
-        gain.textContent = formatGain(piece.gain)
-        item.append(link, gain)
-        list.append(item)
-      }
-      results.append(line, list)
-    }
-    if (!ordered.length) {
-      const empty = document.createElement('p')
-      empty.className = 'mm-farm-note'
-      empty.textContent = `Nothing in ${zone} is an upgrade for ${who}.`
-      results.append(empty)
-    }
+    const card = document.createElement('article')
+    card.className = 'mm-place-card mm-place-open'
+    placeFillCard(card, zone, true, character, byId, weights, you)
+    cards.append(card)
+    results.append(cards)
   }
 
   function paintFarmGear() {
