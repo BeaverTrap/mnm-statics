@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.41
+// @version      1.59.42
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.41'
+  const skinVersion = '1.59.42'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -413,59 +413,50 @@
     }
     #mm-place-gear h2 { margin: 0 0 4px; font-size: 1.15rem; }
     #mm-place-gear .mm-farm-note { margin: 0 0 12px; color: hsl(var(--muted-foreground)); font-size: 13px; }
-    #mm-place-gear input {
-      width: min(100%, 22rem);
-      margin: 0 0 12px;
-      padding: 6px 8px;
-      color: hsl(var(--foreground));
-      background: hsl(var(--background));
+    #mm-place-gear .mm-place-picks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+    #mm-place-gear .mm-place-picks label { display: flex; align-items: center; gap: 6px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-place-gear .mm-place-picks select {
+      min-width: 16rem;
       border: 1px solid hsl(var(--border));
+      background: hsl(var(--card));
+      color: hsl(var(--foreground));
+      border-radius: 8px;
+      padding: 4px 8px;
+      font: 600 13px/1.2 Georgia, "Palatino Linotype", serif;
     }
     #mm-place-gear h3 { margin: 14px 0 6px; font-size: 1rem; }
     #mm-place-gear h3 a { color: hsl(var(--primary)); }
-    #mm-place-gear .mm-farm-npc { margin: 8px 0 2px; font-size: 14px; }
-    #mm-place-gear .mm-farm-npc a { color: hsl(var(--foreground)); }
-    #mm-place-gear ul { margin: 0 0 4px 18px; padding: 0; }
-    #mm-place-gear li { margin: 2px 0; }
-    #mm-place-gear li a { color: hsl(var(--primary)); }
     #mm-place-gear .mm-up { margin-left: 6px; font-size: 12px; }
-    #mm-place-gear .mm-place-picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
-    #mm-place-gear .mm-place-picks button {
-      padding: 3px 8px;
-      color: hsl(var(--foreground));
-      background: transparent;
-      border: 1px solid hsl(var(--border));
-    }
     #mm-place-gear .mm-place-cards {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-      gap: 10px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
     }
     #mm-place-gear .mm-place-card {
       border: 1px solid hsl(var(--border));
       background: hsl(var(--background));
-      padding: 10px 12px;
+      padding: 12px;
       max-height: 28rem;
       overflow: auto;
     }
     #mm-place-gear .mm-place-card.mm-place-open { grid-column: 1 / -1; max-height: 36rem; }
-    #mm-place-gear .mm-place-card h3 { margin: 0 0 4px; }
-    #mm-place-gear .mm-place-meta { margin: 0 0 8px; color: hsl(var(--muted-foreground)); font-size: 12px; }
-    #mm-place-gear .mm-place-card button.mm-place-open-btn {
-      margin: 0 0 8px;
-      padding: 3px 8px;
-      color: hsl(var(--foreground));
-      background: transparent;
-      border: 1px solid hsl(var(--border));
-      cursor: pointer;
+    #mm-place-gear .mm-place-card h3 { margin: 0 0 4px; font-size: 1.05rem; }
+    #mm-place-gear .mm-place-meta { margin: 0 0 10px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+    #mm-place-gear .mm-place-named { margin: 10px 0 4px; font-size: 12px; color: hsl(var(--muted-foreground)); }
+    #mm-place-gear .mm-place-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin: 3px 0;
+      font-size: 13px;
     }
-    #mm-place-gear .mm-farm-level { margin-left: 6px; color: hsl(var(--muted-foreground)); font-size: 12px; }
-    #mm-place-gear .mm-power-con { margin-left: 8px; color: hsl(var(--muted-foreground)); font-size: 12px; }
-    #mm-place-gear .mm-power-loot { margin: 0 0 6px 18px; color: hsl(var(--muted-foreground)); font-size: 13px; }
-    #mm-place-gear .mm-power-loot a { color: hsl(var(--primary)); }
-    #mm-place-gear .mm-place-named { margin: 8px 0 2px; font-size: 13px; color: hsl(var(--muted-foreground)); }
-    #mm-place-gear .mm-place-drop { margin: 0 0 6px 18px; font-size: 13px; }
-    #mm-place-gear .mm-place-drop a { color: hsl(var(--primary)); }
+    #mm-place-gear .mm-place-row a { color: hsl(var(--foreground)); text-decoration: none; }
+    #mm-place-gear .mm-farm-level { margin-left: auto; color: hsl(var(--muted-foreground)); font-size: 12px; white-space: nowrap; }
+    #mm-place-gear .mm-place-drop { margin: 0 0 8px 18px; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.45; }
+    #mm-place-gear .mm-place-drop a { color: #74c483; }
+    @media (max-width: 900px) {
+      #mm-place-gear .mm-place-cards { grid-template-columns: 1fr; }
+    }
     html.mm-reader .mm-grade {
       margin-left: 6px;
       font: 11px/1 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -2272,6 +2263,9 @@
     const zones = []
     const seen = new Set()
     for (const link of document.querySelectorAll('main a[href^="/zones/"]')) {
+      if (link.closest('#mm-place-gear, #mm-power-level, #mm-farm-mats, #mm-farm-gear')) {
+        continue
+      }
       const slug = (link.getAttribute('href') || '').replace(/^\/zones\//, '').split(/[?#]/)[0]
       if (!slug || slug.includes('/') || seen.has(slug)) {
         continue
@@ -2346,6 +2340,23 @@
       }
     }
     return [...names].sort((left, right) => left.localeCompare(right))
+  }
+
+  function placeCanonZone(name, zones) {
+    const raw = String(name || '').replace(/\s+/g, ' ').trim()
+    const list = Array.isArray(zones) ? zones : []
+    const exact = list.find((zone) => zone.toLowerCase() === raw.toLowerCase())
+    if (exact) {
+      return exact
+    }
+    const stripped = raw.replace(/\s+\d+$/, '').trim()
+    const hit = list.find((zone) => zone.toLowerCase() === stripped.toLowerCase())
+    return hit || stripped || raw
+  }
+
+  function placeZoneSlug(zone) {
+    const camp = placeZoneCamps(zone)[0]
+    return camp && camp.slug ? camp.slug : itemSlug(zone)
   }
 
   function placeZoneCamps(zone) {
@@ -2454,9 +2465,9 @@
   function placeOpenZone(zone) {
     placeQuery = zone
     const box = document.getElementById('mm-place-gear')
-    const input = box && box.querySelector('input')
-    if (input) {
-      input.value = zone
+    const select = box && box.querySelector('select')
+    if (select) {
+      select.value = zone
     }
     if (box) {
       box.dataset.sig = ''
@@ -2464,9 +2475,35 @@
     paintPlaceGear()
   }
 
-  function placeAppendMob(parent, camp, drops, mats, you, bestShown) {
+  function placeEnsureSelect(box) {
+    if (box.querySelector('select[aria-label="Place"]')) {
+      return
+    }
+    const title = box.querySelector('h2') || document.createElement('h2')
+    title.textContent = 'Gear in a place'
+    const note = box.querySelector('.mm-farm-note') || document.createElement('p')
+    note.className = 'mm-farm-note'
+    const picks = document.createElement('div')
+    picks.className = 'mm-place-picks'
+    const label = document.createElement('label')
+    label.textContent = 'Place'
+    const select = document.createElement('select')
+    select.setAttribute('aria-label', 'Place')
+    label.append(select)
+    picks.append(label)
+    const results = box.querySelector('.mm-place-results') || document.createElement('div')
+    results.className = 'mm-place-results'
+    box.replaceChildren(title, note, picks, results)
+    select.addEventListener('change', () => {
+      placeQuery = select.value
+      box.dataset.sig = ''
+      paintPlaceGear()
+    })
+  }
+
+  function placeAppendMob(parent, camp, drops, mats, you, bestShown, showDrops) {
     const line = document.createElement('div')
-    line.className = 'mm-farm-npc'
+    line.className = 'mm-place-row'
     const pair = levelPair(camp.level)
     if (pair) {
       const [band, hex] = conBand(pair.low, pair.high, you)
@@ -2483,43 +2520,42 @@
       line.append(level)
     }
     parent.append(line)
-    if (mats.length) {
-      const lootLine = document.createElement('p')
-      lootLine.className = 'mm-power-loot'
-      mats.forEach((mat, index) => {
-        if (index) {
-          lootLine.append(document.createTextNode(' · '))
-        }
-        const link = document.createElement('a')
-        link.href = `/items/${itemSlug(mat.name)}`
-        link.textContent = mat.rate ? `${mat.name} ${mat.rate}%` : mat.name
-        lootLine.append(link)
-      })
-      parent.append(lootLine)
+    if (!showDrops) {
+      return
     }
-    if (drops.length) {
-      const dropLine = document.createElement('p')
-      dropLine.className = 'mm-place-drop'
-      drops.forEach((piece, index) => {
-        if (index) {
-          dropLine.append(document.createTextNode(' · '))
-        }
-        const link = document.createElement('a')
-        link.href = `/items/${itemSlug(piece.name)}`
-        link.textContent = piece.name
-        dropLine.append(link)
-        if (piece.upgrade) {
-          const gain = document.createElement('span')
-          const [color, label] = gainColor(piece.gain, bestShown)
-          gain.className = 'mm-up'
-          gain.style.color = color
-          gain.title = label
-          gain.textContent = formatGain(piece.gain)
-          dropLine.append(gain)
-        }
-      })
-      parent.append(dropLine)
+    const upgrades = drops.filter((piece) => piece.upgrade)
+    const shownDrops = upgrades.length ? upgrades : drops.slice(0, 6)
+    if (!mats.length && !shownDrops.length) {
+      return
     }
+    const dropLine = document.createElement('p')
+    dropLine.className = 'mm-place-drop'
+    const bits = []
+    for (const mat of mats) {
+      bits.push({ name: mat.rate ? `${mat.name} ${mat.rate}%` : mat.name, href: mat.name, upgrade: false, gain: 0 })
+    }
+    for (const piece of shownDrops) {
+      bits.push({ name: piece.name, href: piece.name, upgrade: piece.upgrade, gain: piece.gain })
+    }
+    bits.forEach((piece, index) => {
+      if (index) {
+        dropLine.append(document.createTextNode(' · '))
+      }
+      const link = document.createElement('a')
+      link.href = `/items/${itemSlug(piece.href)}`
+      link.textContent = piece.name
+      dropLine.append(link)
+      if (piece.upgrade) {
+        const gain = document.createElement('span')
+        const [color, label] = gainColor(piece.gain, bestShown)
+        gain.className = 'mm-up'
+        gain.style.color = color
+        gain.title = label
+        gain.textContent = formatGain(piece.gain)
+        dropLine.append(gain)
+      }
+    })
+    parent.append(dropLine)
   }
 
   function placeFillCard(card, zone, open, character, byId, weights, you) {
@@ -2528,8 +2564,15 @@
     const loot = powerLootList()
     const title = document.createElement('h3')
     const zoneLink = document.createElement('a')
-    zoneLink.href = `/zones/${itemSlug(zone)}`
+    zoneLink.href = `/zones/${placeZoneSlug(zone)}`
     zoneLink.textContent = zone
+    zoneLink.addEventListener('click', (event) => {
+      if (open) {
+        return
+      }
+      event.preventDefault()
+      placeOpenZone(zone)
+    })
     title.append(zoneLink)
     card.append(title)
     const meta = document.createElement('p')
@@ -2539,18 +2582,9 @@
       ? `zone ${range} · ${camps.length} monsters`
       : `${camps.length} monsters`
     card.append(meta)
-    if (!open) {
-      const openBtn = document.createElement('button')
-      openBtn.type = 'button'
-      openBtn.className = 'mm-place-open-btn'
-      openBtn.textContent = 'See everything here'
-      openBtn.addEventListener('click', () => {
-        placeOpenZone(zone)
-      })
-      card.append(openBtn)
-    }
     const shown = open ? camps : placeHuntMobs(camps.filter((camp) => !placeIsNamed(camp.name)), you)
-    const named = open ? camps.filter((camp) => placeIsNamed(camp.name)) : camps.filter((camp) => placeIsNamed(camp.name)).slice(0, 6)
+    const namedAll = camps.filter((camp) => placeIsNamed(camp.name))
+    const named = open ? namedAll : placeHuntMobs(namedAll, you).slice(0, 4)
     const common = open ? shown.filter((camp) => !placeIsNamed(camp.name)) : shown
     let bestShown = 0
     for (const camp of camps) {
@@ -2573,6 +2607,7 @@
           loot.get(camp.name.toLowerCase()) || [],
           you,
           bestShown,
+          open,
         )
       }
     }
@@ -2589,6 +2624,7 @@
           loot.get(camp.name.toLowerCase()) || [],
           you,
           bestShown,
+          true,
         )
       }
     }
@@ -2617,26 +2653,8 @@
       box = document.createElement('section')
       box.id = 'mm-place-gear'
       box.setAttribute('aria-label', 'Gear in a place')
-      const title = document.createElement('h2')
-      title.textContent = 'Gear in a place'
-      const note = document.createElement('p')
-      note.className = 'mm-farm-note'
-      const input = document.createElement('input')
-      input.type = 'search'
-      input.placeholder = 'Glass Flats'
-      input.setAttribute('aria-label', 'Place')
-      input.setAttribute('list', 'mm-place-names')
-      const names = document.createElement('datalist')
-      names.id = 'mm-place-names'
-      const results = document.createElement('div')
-      results.className = 'mm-place-results'
-      input.addEventListener('input', () => {
-        placeQuery = input.value
-        box.dataset.sig = ''
-        paintPlaceGear()
-      })
-      box.append(title, note, input, names, results)
     }
+    placeEnsureSelect(box)
     const power = document.getElementById('mm-power-level')
     const farm = document.getElementById('mm-farm-gear')
     const anchor = power && power.parentElement === heading.parentElement
@@ -2647,24 +2665,32 @@
     if (box.nextElementSibling !== anchor) {
       heading.parentElement.insertBefore(box, anchor)
     }
-    const input = box.querySelector('input')
-    if (input && document.activeElement !== input && input.value !== placeQuery) {
-      input.value = placeQuery
-    }
     const you = storedYouLevel() || farmingLevel()
     const code = levelingClassCode()
     const character = characterForClass(code)
     const data = readGear()
     const zones = catalogZones(data.byId)
-    const names = box.querySelector('datalist')
-    if (names && names.dataset.sig !== zones.join('|')) {
-      names.dataset.sig = zones.join('|')
-      names.replaceChildren()
+    const select = box.querySelector('select[aria-label="Place"]')
+    if (select && select.dataset.sig !== zones.join('|')) {
+      select.dataset.sig = zones.join('|')
+      const keep = placeQuery
+      select.replaceChildren()
+      const all = document.createElement('option')
+      all.value = ''
+      all.textContent = 'Zones on this page'
+      select.append(all)
       for (const zone of zones) {
         const option = document.createElement('option')
         option.value = zone
-        names.append(option)
+        option.textContent = zone
+        select.append(option)
       }
+      select.value = zones.includes(keep) ? keep : ''
+      if (select.value !== keep) {
+        placeQuery = select.value
+      }
+    } else if (select && document.activeElement !== select && select.value !== placeQuery) {
+      select.value = zones.includes(placeQuery) ? placeQuery : ''
     }
     const note = box.querySelector('.mm-farm-note')
     const who = character ? `${character.name} · ${className(character.class)} ${character.level}` : 'this class'
@@ -2684,13 +2710,24 @@
       return
     }
     results.replaceChildren()
-    const query = placeQuery.trim().toLowerCase()
+    const query = placeQuery.trim()
     const weights = character ? weightsFor(character, data.classWeights) : {}
     const byId = data.byId || {}
     const cards = document.createElement('div')
     cards.className = 'mm-place-cards'
     if (!query) {
-      const start = levelZones.length ? levelZones.map((zone) => zone.name) : zones.slice(0, 6)
+      const start = []
+      const seen = new Set()
+      const source = levelZones.length ? levelZones.map((zone) => zone.name) : zones.slice(0, 6)
+      for (const raw of source) {
+        const zone = placeCanonZone(raw, zones)
+        const key = zone.toLowerCase()
+        if (!zone || seen.has(key)) {
+          continue
+        }
+        seen.add(key)
+        start.push(zone)
+      }
       for (const zone of start) {
         const card = document.createElement('article')
         card.className = 'mm-place-card'
@@ -2700,32 +2737,14 @@
       if (!start.length) {
         const empty = document.createElement('p')
         empty.className = 'mm-farm-note'
-        empty.textContent = 'Type a place to see every monster there and what it has.'
+        empty.textContent = 'Pick a place to see every monster there and what it has.'
         results.append(empty)
         return
       }
       results.append(cards)
       return
     }
-    const exact = zones.find((zone) => zone.toLowerCase() === query)
-    const hits = exact ? [exact] : zones.filter((zone) => zone.toLowerCase().includes(query))
-    if (hits.length !== 1) {
-      const empty = document.createElement('p')
-      empty.className = 'mm-farm-note'
-      empty.textContent = hits.length ? 'More than one place matches. Pick one.' : 'No place by that name is in the zone list.'
-      results.append(empty)
-      if (hits.length) {
-        for (const zone of hits.slice(0, 12)) {
-          const card = document.createElement('article')
-          card.className = 'mm-place-card'
-          placeFillCard(card, zone, false, character, byId, weights, you)
-          cards.append(card)
-        }
-        results.append(cards)
-      }
-      return
-    }
-    const zone = hits[0]
+    const zone = placeCanonZone(query, zones)
     const card = document.createElement('article')
     card.className = 'mm-place-card mm-place-open'
     placeFillCard(card, zone, true, character, byId, weights, you)
