@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.44
+// @version      1.59.45
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.44'
+  const skinVersion = '1.59.45'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -522,6 +522,21 @@
       color: #cfa64e;
       font: 11px/1 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       white-space: nowrap;
+    }
+    html.mm-reader button.mm-item-want {
+      margin-left: 6px;
+      border: 1px solid #3a4556;
+      background: transparent;
+      color: #cfa64e;
+      border-radius: 6px;
+      padding: 0 6px;
+      font: 600 11px/1.5 Georgia, "Palatino Linotype", serif;
+      cursor: pointer;
+      vertical-align: 1px;
+    }
+    html.mm-reader button.mm-item-want.mm-on {
+      border-color: #cfa64e;
+      background: rgba(207, 166, 78, 0.14);
     }
 
     html.mm-reader,
@@ -5623,12 +5638,85 @@
     return map
   }
 
+  function itemIdFromLink(link, data) {
+    const byName = data.byName || {}
+    const raw = gearName(link.textContent)
+    if (byName[raw] != null) {
+      return byName[raw]
+    }
+    const stripped = gearName(String(link.textContent || '').replace(/\s*[+\-−]\s*\d+(?:\.\d+)?\s*$/, ''))
+    if (stripped && byName[stripped] != null) {
+      return byName[stripped]
+    }
+    return null
+  }
+
+  function paintItemWants() {
+    const data = readGear()
+    const { character } = arcaneRoster()
+    const local = Boolean(character && (Array.isArray(data.characters) ? data.characters : []).some((row) => row && row.id === character.id))
+    const marks = local ? (character.marks || {}) : {}
+    for (const link of document.querySelectorAll('main a[href^="/items/"]')) {
+      if (link.closest('.iw, #mm-gear, #mm-chat')) {
+        continue
+      }
+      const id = itemIdFromLink(link, data)
+      const wanted = id != null && marks[String(id)] === 'want'
+      const sig = local && id != null ? `${character.id}:${id}:${wanted ? '1' : '0'}` : ''
+      let button = link.nextElementSibling
+      const has = Boolean(button && button.classList && button.classList.contains('mm-item-want'))
+      if (!sig) {
+        if (has) {
+          button.remove()
+        }
+        delete link.dataset.mmWant
+        continue
+      }
+      if ((link.dataset.mmWant || '') === sig && has) {
+        continue
+      }
+      link.dataset.mmWant = sig
+      if (!has) {
+        button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'mm-item-want'
+        button.addEventListener('click', (event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          const itemId = button.dataset.item
+          const who = button.dataset.who
+          if (!itemId || !who) {
+            return
+          }
+          const now = readGear()
+          const person = (now.characters || []).find((row) => row && row.id === who)
+          const on = Boolean(person && (person.marks || {})[String(itemId)] === 'want')
+          setArcaneMark(who, itemId, on ? '' : 'want')
+          gradeCache = { key: '', map: null }
+          huntCache = { key: '', map: null }
+          paintItemWants()
+          paintGrades()
+          paintHunts()
+        })
+        link.insertAdjacentElement('afterend', button)
+      }
+      button.dataset.item = String(id)
+      button.dataset.who = character.id
+      button.classList.toggle('mm-on', wanted)
+      button.textContent = wanted ? 'Wanted' : 'Want'
+      button.title = wanted ? 'Remove from want' : 'Add to want'
+    }
+  }
+
   function paintGrades() {
     const data = readGear()
     const grades = gradeMap()
     for (const link of document.querySelectorAll('main a[href^="/items/"]')) {
       if (link.closest('.iw, #mm-gear, #mm-chat, #mm-farm-gear, #mm-place-gear')) {
-        const extra = link.nextElementSibling
+        let extra = link.nextElementSibling
+        if (extra && extra.classList && extra.classList.contains('mm-item-want')) {
+          extra = extra.nextElementSibling
+        }
         if (extra && extra.classList && extra.classList.contains('mm-grade')) {
           extra.remove()
         }
@@ -5638,6 +5726,9 @@
       const grade = id == null ? null : grades[String(id)]
       const sig = grade ? `${grade.kind}:${grade.text}` : ''
       let tag = link.nextElementSibling
+      if (tag && tag.classList && tag.classList.contains('mm-item-want')) {
+        tag = tag.nextElementSibling
+      }
       const has = Boolean(tag && tag.classList && tag.classList.contains('mm-grade'))
       if ((link.dataset.mmGrade || '') === sig && (sig ? has : !has)) {
         continue
@@ -5652,7 +5743,12 @@
       if (!has) {
         tag = document.createElement('span')
         tag.className = 'mm-grade'
-        link.insertAdjacentElement('afterend', tag)
+        const want = link.nextElementSibling
+        if (want && want.classList && want.classList.contains('mm-item-want')) {
+          want.insertAdjacentElement('afterend', tag)
+        } else {
+          link.insertAdjacentElement('afterend', tag)
+        }
       }
       tag.className = `mm-grade ${grade.kind}`
       tag.textContent = grade.text
@@ -5697,6 +5793,9 @@
       const names = id == null ? [] : guildWantNames(id)
       const sig = names.join(', ')
       let node = link.nextElementSibling
+      if (node && node.classList && node.classList.contains('mm-item-want')) {
+        node = node.nextElementSibling
+      }
       if (node && node.classList && node.classList.contains('mm-grade')) {
         node = node.nextElementSibling
       }
@@ -5714,12 +5813,16 @@
       if (!has) {
         node = document.createElement('span')
         node.className = 'mm-guild-need'
-        const grade = link.nextElementSibling
-        if (grade && grade.classList && grade.classList.contains('mm-grade')) {
-          grade.insertAdjacentElement('afterend', node)
-        } else {
-          link.insertAdjacentElement('afterend', node)
+        let anchor = link
+        let next = link.nextElementSibling
+        if (next && next.classList && next.classList.contains('mm-item-want')) {
+          anchor = next
+          next = next.nextElementSibling
         }
+        if (next && next.classList && next.classList.contains('mm-grade')) {
+          anchor = next
+        }
+        anchor.insertAdjacentElement('afterend', node)
       }
       node.textContent = sig
       node.title = 'Wanted by ' + sig
@@ -6284,7 +6387,7 @@
       }
       delete link.dataset.mmLink
     }
-    for (const tag of document.querySelectorAll('span.mm-grade, .mm-hunt-note')) {
+    for (const tag of document.querySelectorAll('span.mm-grade, .mm-hunt-note, button.mm-item-want')) {
       tag.remove()
     }
     for (const row of document.querySelectorAll('[data-mm-hunt]')) {
@@ -6318,6 +6421,7 @@
     syncLeveling()
     syncGear()
     paintGrades()
+    paintItemWants()
     ensureLedger()
     ensureLoot()
   }
@@ -6393,6 +6497,7 @@
       syncLeveling()
       syncGear()
       paintGrades()
+      paintItemWants()
       if (lootOpen) {
         ensureLoot()
       }
@@ -6416,6 +6521,7 @@
     }
     syncGear()
     paintGrades()
+    paintItemWants()
     paintWearColors()
     paintGuildWants()
     paintHunts()
