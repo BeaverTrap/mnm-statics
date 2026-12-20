@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MnM Wiki Reader
 // @namespace    metricsmastery
-// @version      1.59.42
+// @version      1.59.43
 // @description  Optional Arcane view for the Monsters and Memories wiki. The wiki view is left untouched except for a floating wiki / arcane switch. Does not download or copy the wiki.
 // @match        https://monstersandmemories.wiki/*
 // @match        https://arcaneledger.tools/*
@@ -24,7 +24,7 @@
   'use strict'
 
   const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow
-  const skinVersion = '1.59.42'
+  const skinVersion = '1.59.43'
   if (/\.js$/i.test(page.location.pathname)) {
     return
   }
@@ -456,6 +456,55 @@
     #mm-place-gear .mm-place-drop a { color: #74c483; }
     @media (max-width: 900px) {
       #mm-place-gear .mm-place-cards { grid-template-columns: 1fr; }
+    }
+    #mm-mob-types {
+      margin: 18px 0 8px;
+      padding: 12px 14px;
+      background: hsl(var(--card));
+      border: 1px solid hsl(var(--border));
+    }
+    #mm-mob-types h2 { margin: 0 0 4px; font-size: 1.15rem; }
+    #mm-mob-types .mm-farm-note { margin: 0 0 12px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-mob-types .mm-mob-picks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+    #mm-mob-types .mm-mob-picks label { display: flex; align-items: center; gap: 6px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+    #mm-mob-types .mm-mob-picks select {
+      min-width: 16rem;
+      border: 1px solid hsl(var(--border));
+      background: hsl(var(--card));
+      color: hsl(var(--foreground));
+      border-radius: 8px;
+      padding: 4px 8px;
+      font: 600 13px/1.2 Georgia, "Palatino Linotype", serif;
+    }
+    #mm-mob-types .mm-place-cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    #mm-mob-types .mm-place-card {
+      border: 1px solid hsl(var(--border));
+      background: hsl(var(--background));
+      padding: 12px;
+      max-height: 28rem;
+      overflow: auto;
+    }
+    #mm-mob-types .mm-place-card h3 { margin: 0 0 4px; font-size: 1.05rem; }
+    #mm-mob-types .mm-place-card h3 a { color: hsl(var(--primary)); }
+    #mm-mob-types .mm-place-meta { margin: 0 0 10px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+    #mm-mob-types .mm-place-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin: 3px 0;
+      font-size: 13px;
+    }
+    #mm-mob-types .mm-place-row a { color: hsl(var(--foreground)); text-decoration: none; }
+    #mm-mob-types .mm-farm-level { margin-left: auto; color: hsl(var(--muted-foreground)); font-size: 12px; white-space: nowrap; }
+    #mm-mob-types .mm-place-drop { margin: 0 0 8px 18px; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.45; }
+    #mm-mob-types .mm-place-drop a { color: #74c483; }
+    #mm-mob-types .mm-up { margin-left: 6px; font-size: 12px; }
+    @media (max-width: 900px) {
+      #mm-mob-types .mm-place-cards { grid-template-columns: 1fr; }
     }
     html.mm-reader .mm-grade {
       margin-left: 6px;
@@ -2263,7 +2312,7 @@
     const zones = []
     const seen = new Set()
     for (const link of document.querySelectorAll('main a[href^="/zones/"]')) {
-      if (link.closest('#mm-place-gear, #mm-power-level, #mm-farm-mats, #mm-farm-gear')) {
+      if (link.closest('#mm-place-gear, #mm-power-level, #mm-farm-mats, #mm-farm-gear, #mm-mob-types')) {
         continue
       }
       const slug = (link.getAttribute('href') || '').replace(/^\/zones\//, '').split(/[?#]/)[0]
@@ -3559,6 +3608,220 @@
     return /^(?:a|an) /i.test(String(name || ''))
   }
 
+  const mobTypeFamilies = [
+    { id: 'skeleton', label: 'Skeletons', one: 'skeleton', words: ['skeleton', 'skeletal'] },
+    { id: 'drake', label: 'Drakes', one: 'drake', words: ['drake', 'drakeling'] },
+    { id: 'wolf', label: 'Wolves', one: 'wolf', words: ['wolf'] },
+    { id: 'spider', label: 'Spiders', one: 'spider', words: ['spider', 'spiderling', 'widow'] },
+    { id: 'bat', label: 'Bats', one: 'bat', words: ['bat'] },
+    { id: 'basilisk', label: 'Basilisks', one: 'basilisk', words: ['basilisk'] },
+    { id: 'giant', label: 'Giants', one: 'giant', words: ['giant'] },
+    { id: 'zombie', label: 'Zombies', one: 'zombie', words: ['zombie'] },
+    { id: 'ghoul', label: 'Ghouls', one: 'ghoul', words: ['ghoul'] },
+    { id: 'ghost', label: 'Ghosts', one: 'ghost', words: ['ghost'] },
+    { id: 'spirit', label: 'Spirits', one: 'spirit', words: ['spirit'] },
+    { id: 'rat', label: 'Rats', one: 'rat', words: ['rat', 'ratman'] },
+    { id: 'wererat', label: 'Wererats', one: 'wererat', words: ['wererat'] },
+    { id: 'werejackal', label: 'Werejackals', one: 'werejackal', words: ['werejackal'] },
+    { id: 'bear', label: 'Bears', one: 'bear', words: ['bear'] },
+    { id: 'snake', label: 'Snakes', one: 'snake', words: ['snake', 'asp', 'viper', 'serpent'] },
+    { id: 'beetle', label: 'Beetles', one: 'beetle', words: ['beetle'] },
+    { id: 'scarab', label: 'Scarabs', one: 'scarab', words: ['scarab'] },
+    { id: 'goblin', label: 'Goblins', one: 'goblin', words: ['goblin'] },
+    { id: 'cultist', label: 'Cultists', one: 'cultist', words: ['cultist'] },
+    { id: 'elemental', label: 'Elementals', one: 'elemental', words: ['elemental'] },
+    { id: 'crocodile', label: 'Crocodiles', one: 'crocodile', words: ['crocodile', 'caiman'] },
+    { id: 'jackal', label: 'Jackals', one: 'jackal', words: ['jackal'] },
+    { id: 'treant', label: 'Treants', one: 'treant', words: ['treant'] },
+    { id: 'shadowbone', label: 'Shadowbones', one: 'shadowbone', words: ['shadowbone'] },
+  ]
+
+  function mobTypeMatch(name, family) {
+    const text = String(name || '').toLowerCase()
+    return family.words.some((word) => new RegExp(`(?:^|[^a-z])${word}(?:[^a-z]|$)`).test(text))
+  }
+
+  function mobTypeChoices() {
+    return mobTypeFamilies.filter((family) => powerCampList().some((camp) => mobTypeMatch(camp.name, family)))
+  }
+
+  function paintMobTypes() {
+    if (page.location.pathname !== '/leveling') {
+      const stale = document.getElementById('mm-mob-types')
+      if (stale) {
+        stale.remove()
+      }
+      return
+    }
+    const heading = [...document.querySelectorAll('main h2')].find((node) => /^your route/i.test(node.textContent.trim()))
+    if (!heading || !heading.parentElement) {
+      return
+    }
+    let box = document.getElementById('mm-mob-types')
+    if (!box) {
+      box = document.createElement('section')
+      box.id = 'mm-mob-types'
+    }
+    if (!box.querySelector('.mm-mob-picks') || !box.querySelector('.mm-mob-results')) {
+      box.setAttribute('aria-label', 'Where do I fight this monster?')
+      const title = document.createElement('h2')
+      title.textContent = 'Where do I fight this monster?'
+      const note = document.createElement('p')
+      note.className = 'mm-farm-note'
+      const picks = document.createElement('div')
+      picks.className = 'mm-mob-picks'
+      const label = document.createElement('label')
+      label.textContent = 'Monster'
+      const select = document.createElement('select')
+      select.setAttribute('aria-label', 'Monster type')
+      label.append(select)
+      picks.append(label)
+      const results = document.createElement('div')
+      results.className = 'mm-mob-results'
+      box.replaceChildren(title, note, picks, results)
+      select.addEventListener('change', () => {
+        GM_setValue('mm-mob-type', select.value)
+        box.dataset.sig = ''
+        paintMobTypes()
+      })
+    }
+    const place = document.getElementById('mm-place-gear')
+    const power = document.getElementById('mm-power-level')
+    const farm = document.getElementById('mm-farm-gear')
+    const anchor = place && place.parentElement === heading.parentElement
+      ? place
+      : power && power.parentElement === heading.parentElement
+        ? power
+        : farm && farm.parentElement === heading.parentElement
+          ? farm
+          : heading
+    if (box.nextElementSibling !== anchor) {
+      heading.parentElement.insertBefore(box, anchor)
+    }
+    const choices = mobTypeChoices()
+    const saved = String(GM_getValue('mm-mob-type', '') || '')
+    const pick = choices.some((family) => family.id === saved) ? saved : ''
+    const select = box.querySelector('select[aria-label="Monster type"]')
+    if (select && select.dataset.sig !== choices.map((family) => family.id).join(',')) {
+      select.dataset.sig = choices.map((family) => family.id).join(',')
+      select.replaceChildren()
+      const blank = document.createElement('option')
+      blank.value = ''
+      blank.textContent = 'Pick a monster'
+      select.append(blank)
+      for (const family of choices) {
+        const option = document.createElement('option')
+        option.value = family.id
+        option.textContent = family.label
+        select.append(option)
+      }
+    }
+    if (select && document.activeElement !== select && select.value !== pick) {
+      select.value = pick
+    }
+    const you = storedYouLevel() || farmingLevel()
+    const code = levelingClassCode()
+    const character = characterForClass(code)
+    const data = readGear()
+    const signature = `${pick}|${you}|${code}|${character ? character.id : ''}|${data.rev}`
+    if (box.dataset.sig === signature) {
+      return
+    }
+    box.dataset.sig = signature
+    const note = box.querySelector('.mm-farm-note')
+    const results = box.querySelector('.mm-mob-results')
+    if (!results) {
+      return
+    }
+    results.replaceChildren()
+    const family = choices.find((row) => row.id === pick)
+    if (!family) {
+      if (note) {
+        note.textContent = 'Pick a monster. The list shows every zone they are in, the levels, and what they drop.'
+      }
+      return
+    }
+    const loot = powerLootList()
+    const byId = data.byId || {}
+    const weights = character ? weightsFor(character, data.classWeights) : {}
+    const zones = new Map()
+    let lowest = 99
+    let highest = 0
+    for (const camp of powerCampList()) {
+      if (!mobTypeMatch(camp.name, family)) {
+        continue
+      }
+      const pair = levelPair(camp.level)
+      if (pair) {
+        lowest = Math.min(lowest, pair.low)
+        highest = Math.max(highest, pair.high)
+      }
+      if (!zones.has(camp.slug)) {
+        zones.set(camp.slug, { slug: camp.slug, name: camp.zone, camps: [], low: 99, high: 0 })
+      }
+      const section = zones.get(camp.slug)
+      section.camps.push(camp)
+      if (pair) {
+        section.low = Math.min(section.low, pair.low)
+        section.high = Math.max(section.high, pair.high)
+      }
+    }
+    const ordered = [...zones.values()].sort((left, right) => left.low - right.low || left.name.localeCompare(right.name))
+    if (note) {
+      note.textContent = lowest < 99
+        ? `${family.label} are in ${ordered.length} zones, levels ${lowest}-${highest}.`
+        : `${family.label} are in ${ordered.length} zones.`
+    }
+    const cards = document.createElement('div')
+    cards.className = 'mm-place-cards'
+    for (const section of ordered) {
+      const card = document.createElement('article')
+      card.className = 'mm-place-card'
+      const title = document.createElement('h3')
+      const zoneLink = document.createElement('a')
+      zoneLink.href = `/zones/${section.slug}`
+      zoneLink.textContent = section.name
+      title.append(zoneLink)
+      card.append(title)
+      const meta = document.createElement('p')
+      meta.className = 'mm-place-meta'
+      const noun = section.camps.length === 1 ? family.one : family.label.toLowerCase()
+      meta.textContent = section.low < 99
+        ? `levels ${section.low}-${section.high} · ${section.camps.length} ${noun}`
+        : `${section.camps.length} ${noun}`
+      card.append(meta)
+      const dropIndex = placeZoneDropIndex(section.name, byId)
+      let bestShown = 0
+      const rows = section.camps.slice().sort((left, right) => {
+        const leftPair = levelPair(left.level)
+        const rightPair = levelPair(right.level)
+        const leftMid = leftPair ? Math.round((leftPair.low + leftPair.high) / 2) : 99
+        const rightMid = rightPair ? Math.round((rightPair.low + rightPair.high) / 2) : 99
+        return leftMid - rightMid || left.name.localeCompare(right.name)
+      })
+      for (const camp of rows) {
+        for (const piece of placeNpcDrops(camp.name, dropIndex, character, byId, weights, you)) {
+          if (piece.gain > bestShown) {
+            bestShown = piece.gain
+          }
+        }
+      }
+      for (const camp of rows) {
+        placeAppendMob(
+          card,
+          camp,
+          placeNpcDrops(camp.name, dropIndex, character, byId, weights, you),
+          loot.get(camp.name.toLowerCase()) || [],
+          you,
+          bestShown,
+          true,
+        )
+      }
+      cards.append(card)
+    }
+    results.append(cards)
+  }
+
   function paintFarmMats() {
     if (page.location.pathname !== '/leveling') {
       const stale = document.getElementById('mm-farm-mats')
@@ -3848,6 +4111,7 @@
       paintPowerLevel()
       paintFarmGear()
       paintFarmMats()
+      paintMobTypes()
       return
     }
     const controls = findLeveling()
@@ -3857,6 +4121,7 @@
       paintLevelChars()
       paintFarmGear()
       paintFarmMats()
+      paintMobTypes()
       paintPowerLevel()
       paintPlaceGear()
     }
